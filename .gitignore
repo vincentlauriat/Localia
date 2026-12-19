@@ -19,3 +19,5 @@ build/
 
 LocaliaRouter/target/
 LocaliaRouter/dist/
+.archify/
+.omc/
