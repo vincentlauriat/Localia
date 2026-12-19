@@ -265,6 +265,7 @@ struct ProxyLogSection: View {
                     value: Binding(get: { settings.logRetentionDays },
                                    set: { days in Task { await model.setLogRetentionDays(days) } }),
                     in: ProxyConfig.retentionRange)
+            LogSettingsStatusLine(state: model.logSettingsState)
 
             HStack {
                 Spacer()
@@ -272,6 +273,42 @@ struct ProxyLogSection: View {
             }
         }
         .sheet(isPresented: $erasing) { ProxyEraseSheet(model: model) { erasing = false } }
+    }
+}
+
+/// Whether the router applies the recording and retention choices above it.
+struct LogSettingsStatusLine: View {
+    let state: LogSettingsState
+
+    var body: some View {
+        Label(text, systemImage: symbol)
+            .font(.caption).foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var text: String {
+        switch state {
+        case .pending: String(localized: "Waiting for the router…")
+        case .confirmed: String(localized: "Applied by the router")
+        case .notConfirmed:
+            String(localized: "Not confirmed: the router has not applied this choice. Localia will try again.")
+        }
+    }
+
+    private var symbol: String {
+        switch state {
+        case .pending: "clock"
+        case .confirmed: "checkmark.circle.fill"
+        case .notConfirmed: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var color: Color {
+        switch state {
+        case .pending: .secondary
+        case .confirmed: Theme.local
+        case .notConfirmed: Theme.orange
+        }
     }
 }
 

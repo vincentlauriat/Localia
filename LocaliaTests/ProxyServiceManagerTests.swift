@@ -292,7 +292,7 @@ final class ProxyServiceManagerTests: XCTestCase {
         try "secret\n".write(to: dir.appendingPathComponent("token"), atomically: true, encoding: .utf8)
         let http = StubHTTP(versions: ["6"])
         let m = make(FakeRegistrar(status: .enabled), http)
-        await m.push(ProxyConfig(logContent: true, retentionDays: 30))
+        try await m.push(ProxyConfig(logContent: true, retentionDays: 30))
         try await m.erase(log: true, stats: false)
         XCTAssertEqual(http.requests.map { $0.url?.path }, ["/localia/config", "/localia/erase"])
         XCTAssertEqual(http.requests.map { $0.httpMethod }, ["POST", "POST"])
@@ -305,6 +305,29 @@ final class ProxyServiceManagerTests: XCTestCase {
         http.postStatus = 401
         do { try await m.erase(log: true, stats: true); XCTFail("expected throw") } catch {
             XCTAssertEqual(error as? ProxyServiceError, .status(401))
+        }
+    }
+
+    /// The caller learns that a push was refused, had no token to go with, or got no answer.
+    func test_push_throwsWhenNotAcknowledged() async throws {
+        let http = StubHTTP(versions: ["6"])
+        let m = make(FakeRegistrar(status: .enabled), http)
+        do { try await m.push(ProxyConfig()); XCTFail("expected throw") } catch {
+            XCTAssertEqual(error as? ProxyServiceError, .noToken)
+        }
+        XCTAssertTrue(http.requests.isEmpty, "nothing is sent without a token")
+
+        try "secret\n".write(to: dir.appendingPathComponent("token"), atomically: true, encoding: .utf8)
+        http.postStatus = 500
+        do { try await m.push(ProxyConfig()); XCTFail("expected throw") } catch {
+            XCTAssertEqual(error as? ProxyServiceError, .status(500))
+        }
+
+        let silent = ProxyServiceManager(registrar: FakeRegistrar(status: .enabled),
+                                         fetch: { _ in throw URLError(.timedOut) }, appVersion: "6",
+                                         tokenURL: dir.appendingPathComponent("token"))
+        do { try await silent.push(ProxyConfig()); XCTFail("expected throw") } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
         }
     }
 

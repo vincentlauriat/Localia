@@ -721,6 +721,22 @@
         }
       }
     },
+    "Applied by the router": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applied by the router"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appliqué par le routeur"
+          }
+        }
+      }
+    },
     "Applies to": {
       "localizations": {
         "en": {
@@ -4369,6 +4385,22 @@
         }
       }
     },
+    "Not confirmed: the router has not applied this choice. Localia will try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not confirmed: the router has not applied this choice. Localia will try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non confirmé : le routeur n'a pas appliqué ce choix. Localia va réessayer."
+          }
+        }
+      }
+    },
     "Not Now": {
       "localizations": {
         "en": {
@@ -6221,6 +6253,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "En attente de llmfit : les modèles Hugging Face sont évalués avec sa vitesse pour ce Mac…"
+          }
+        }
+      }
+    },
+    "Waiting for the router…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the router…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente du routeur…"
           }
         }
       }

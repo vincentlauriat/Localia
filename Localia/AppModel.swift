@@ -68,6 +68,10 @@ struct InstalledRow: Identifiable, Equatable {
 /// engine); `down` does not (the router does not answer or is known not to run, or it has no engine left).
 enum MenuBarState: Equatable { case off, local, degraded, down }
 
+/// Whether the router applies the recording and retention choices shown in Settings. `pending`: waiting for its
+/// answer; `notConfirmed`: it refused them, did not answer, or is known not to run.
+enum LogSettingsState: Equatable { case pending, confirmed, notConfirmed }
+
 /// The single place that composes the core types. Views only read its state and call its methods.
 @MainActor
 final class AppModel: ObservableObject {
@@ -109,6 +113,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var proxyState: ProxyState = .unknown
     /// A check started from the Settings "Restart" button is running.
     @Published private(set) var proxyRestarting = false
+    /// The recording and retention values of the last push, once the router acknowledged it (no routing in it);
+    /// nil when it did not, or when the router is known not to run.
+    @Published private var acknowledgedLogSettings: ProxyConfig?
+    /// A push to the router is being prepared or waits for its answer.
+    @Published private var sendingProxyConfig = false
     /// Where the router sends requests, polled while local mode is on; nil when off or when it did not say.
     @Published private(set) var route: ProxyServiceManager.RouteStatus?
     /// The last route poll got no answer from the router. False before the first poll, so a launch never
@@ -195,6 +204,12 @@ final class AppModel: ObservableObject {
     private var proxyRecheckRunning = false
     private var lastProxyRecheck: ContinuousClock.Instant?
     private var proxyRecheckWait: Duration?
+    /// The pushes being sent, one at a time (`sendProxyConfig`).
+    private var sendTask: Task<Void, Never>?
+    /// A push was asked for since the one in flight was made.
+    private var sendRequested = false
+    /// Runs while the recording and retention choices are not confirmed (`resendUntilConfirmed`).
+    private var resendTask: Task<Void, Never>?
     private var pathMonitor: NWPathMonitor?
     private var bag: Set<AnyCancellable> = []
     /// Engines whose model list could not be read at the last refresh (e.g. Ollama not running).
@@ -273,7 +288,8 @@ final class AppModel: ObservableObject {
     /// Unloads what Localia loaded and stops the servers it started (never the user's own). A model or an
     /// engine that a Localia session still uses is left running, so quitting never cuts a live session.
     func shutdown() async {
-        pollTask?.cancel(); statusTask?.cancel(); routePollTask?.cancel(); pathMonitor?.cancel()
+        pollTask?.cancel(); statusTask?.cancel(); routePollTask?.cancel(); resendTask?.cancel()
+        pathMonitor?.cancel()
         for t in downloadTasks.values { t.cancel() }
         let inUse = Set(await busyKeys())
         for key in loadedByLocalia.union(loadedForShim) where !inUse.contains(key) {
@@ -556,7 +572,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             let healthyBefore = self.proxy.isHealthy
             await self.ensureProxy()
-            if self.proxy.isHealthy == healthyBefore { self.proxyRecheckWait = min(wait * 2, base * 10) }
+            self.proxyRecheckWait = self.proxy.isHealthy == healthyBefore ? min(wait * 2, base * 10) : nil
             self.proxyRecheckRunning = false
         }
     }
@@ -645,6 +661,7 @@ final class AppModel: ObservableObject {
         case let .unavailable(reason):
             if !wasFallback { log.error("proxy unavailable, engines go direct: \(reason, privacy: .public)") }
             proxyFallbackActive = true
+            noteRouterDown()
         case .unknown:
             break
         }
@@ -676,24 +693,83 @@ final class AppModel: ObservableObject {
         await pushProxyConfig()
     }
 
+    /// What the status line of the log settings shows. Confirmed only when the router acknowledged the very values
+    /// shown. Before the first check the answer is still to come: that check always settles it.
+    var logSettingsState: LogSettingsState {
+        if acknowledgedLogSettings == settings.proxyConfig { return .confirmed }
+        let beforeFirstCheck = proxyState == .unknown && proxy.state == .unknown
+        return sendingProxyConfig || beforeFirstCheck ? .pending : .notConfirmed
+    }
+
     /// Only while the service runs: otherwise `ensureProxy` pushes the settings at its next successful check.
     private func pushProxyConfig() async {
-        guard proxy.isHealthy else { return }
+        guard proxy.isHealthy else { return noteRouterDown() }
         await sendProxyConfig()
     }
 
-    /// Bumped by every push: a push whose routing took longer to read than a newer one's is dropped, so the
-    /// router never ends on an older config.
-    private var pushGeneration = 0
-
+    /// One push at a time, so the router never ends on an older config. A call made during a push waits for it,
+    /// then for one more when the settings or the routing changed meanwhile.
     private func sendProxyConfig() async {
-        pushGeneration &+= 1
-        let generation = pushGeneration
-        let routing = await routingConfig()
-        guard generation == pushGeneration else { return }
-        var config = settings.proxyConfig
-        config.routing = routing
-        await proxy.push(config)
+        sendRequested = true
+        if let sendTask { return await sendTask.value }
+        sendingProxyConfig = true
+        let task = Task {
+            var applied: ProxyConfig?
+            while self.sendRequested {
+                self.sendRequested = false
+                let routing = await self.routingConfig()
+                // Asked again while the routing was read: it may be out of date.
+                if self.sendRequested { continue }
+                let choices = self.settings.proxyConfig
+                var config = choices
+                config.routing = routing
+                if config == applied { continue }
+                // Until the answer, the router may hold the old values or these.
+                if self.acknowledgedLogSettings != choices { self.acknowledgedLogSettings = nil }
+                do {
+                    try await self.proxy.push(config)
+                    applied = config
+                    self.acknowledgedLogSettings = choices
+                } catch {
+                    applied = nil
+                    self.acknowledgedLogSettings = nil
+                    self.log.error("config push failed: \(String(describing: error), privacy: .public)")
+                }
+            }
+            self.sendTask = nil
+            self.sendingProxyConfig = false
+            self.resendUntilConfirmed()
+        }
+        sendTask = task
+        await task.value
+    }
+
+    /// The router is known not to run: it applies nothing until a push reaches it again.
+    private func noteRouterDown() {
+        acknowledgedLogSettings = nil
+        resendUntilConfirmed()
+    }
+
+    /// While the choices are not confirmed, local mode on or off: asks the router every `proxyRecheckInterval`
+    /// whether it answers, and sends them once it does. A silent router is left alone (never restarted just for
+    /// this). One that answers again after a check found it down goes through that check, with its growing wait.
+    private func resendUntilConfirmed() {
+        guard resendTask == nil, logSettingsState == .notConfirmed else { return }
+        let proxy = proxy, interval = deps.proxyRecheckInterval
+        resendTask = Task { [weak self] in
+            while let state = self?.logSettingsState, state != .confirmed {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled else { return }
+                // Unknown: uninstalled (`removeFromShell`), so a check would register it again.
+                guard self?.logSettingsState == .notConfirmed, proxy.state != .unknown else { continue }
+                let answered = await proxy.answers()
+                guard !Task.isCancelled else { return }
+                // Something else may have sent them during the probe.
+                guard answered, self?.logSettingsState == .notConfirmed else { continue }
+                if proxy.isHealthy { await self?.sendProxyConfig() } else { self?.recheckProxyIfStale(answered: true) }
+            }
+            if !Task.isCancelled { self?.resendTask = nil }
+        }
     }
 
     /// What the router answers the neutral model name with: the selected model on the active engine, then the
@@ -1205,8 +1281,11 @@ final class AppModel: ObservableObject {
         } catch {
             show(error, title: String(localized: "Could not remove Localia from your shell"))
         }
-        // Deleting the app afterwards must leave no LaunchAgent behind.
+        // Deleting the app afterwards must leave no LaunchAgent behind: no resend may register it again.
+        resendTask?.cancel()
+        resendTask = nil
         await proxy.uninstall()
+        acknowledgedLogSettings = nil
     }
 
     /// Unloads every model Localia loaded that no session still uses, and stops Localia's own llama-server

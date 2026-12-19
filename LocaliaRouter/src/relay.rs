@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value};
 use std::convert::Infallible;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -346,9 +346,11 @@ struct Ctx {
     pending_row: Mutex<Option<Row>>,
     /// A row was written; the drop guard then does nothing, so no exchange is recorded twice.
     recorded: AtomicBool,
-    /// The content log setting when the request arrived: the capture and the saved row follow this one value,
-    /// so a toggle mid-request never stores an empty response or drops a captured one.
+    /// The content log setting once the whole request body was in: the capture follows this one value, so switching it on
+    /// mid-request never stores half an answer. The saved row also needs `recording_offs` not to have moved.
     log_content: bool,
+    /// `AppState::recording_offs` when `log_content` was read.
+    recording_offs: u64,
     /// Keeps a stop waiting for this request (see `server::Drain`).
     _open: Open,
 }
@@ -490,9 +492,10 @@ impl Ctx {
         let session = self.path.session.clone();
         let request = self.body.clone();
         let log_content = self.log_content();
+        let recording_offs = self.recording_offs;
         let started_at = self.started_at;
         let duration_ms = self.started.elapsed().as_millis() as i64;
-        let write = move || {
+        let write = move |may_wait: bool| {
             let attrib = attribution::read(&session, &state.service.sessions_dir);
             let r = RequestRow {
                 id: new_id(),
@@ -512,7 +515,21 @@ impl Ctx {
                 routed_to: row.routed_to,
                 reason: row.reason,
             };
-            let content = log_content.then(|| Content {
+            // Held across the insert: recording off is acknowledged after the gate was taken for writing, so either
+            // this content was stored before, or it is not stored at all. An async thread never waits for the
+            // gate: when a config push holds it, the row goes without content.
+            let gate = match (log_content, may_wait) {
+                (false, _) => None,
+                (true, true) => Some(state.content_gate.read().unwrap_or_else(|e| e.into_inner())),
+                (true, false) => match state.content_gate.try_read() {
+                    Ok(g) => Some(g),
+                    Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+                    Err(TryLockError::WouldBlock) => None,
+                },
+            };
+            let keep =
+                gate.is_some() && state.recording_offs.load(Ordering::Acquire) == recording_offs;
+            let content = keep.then(|| Content {
                 request: request[..request.len().min(CONTENT_CAP)].to_vec(),
                 response: out.response,
                 truncated: request.len() > CONTENT_CAP || out.truncated,
@@ -520,15 +537,17 @@ impl Ctx {
             if let Err(e) = state.store.insert(&r, content.as_ref()) {
                 log::error!(target: crate::LOG_CATEGORY, "cannot record request: {e}");
             }
+            drop(gate);
             drop(open);
         };
         // The drop guard can run outside the runtime (at shutdown), and a cut request's row must be written
         // before the stop returns: then it writes in place.
         match tokio::runtime::Handle::try_current() {
             Ok(rt) if !cut => {
-                rt.spawn_blocking(write);
+                rt.spawn_blocking(move || write(true));
             }
-            _ => write(),
+            Ok(_) => write(false),
+            Err(_) => write(true),
         }
     }
 }
@@ -828,11 +847,13 @@ pub async fn handle(state: Arc<AppState>, req: Request<Body>, path: ProxyPath) -
     let body = axum::body::to_bytes(body, usize::MAX)
         .await
         .unwrap_or_default();
-    let log_content = state
-        .config
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .log_content;
+    let (log_content, recording_offs) = {
+        let config = state.config.read().unwrap_or_else(|e| e.into_inner());
+        (
+            config.log_content,
+            state.recording_offs.load(Ordering::Acquire),
+        )
+    };
     let ctx = Ctx {
         method: parts.method,
         headers: parts.headers,
@@ -847,6 +868,7 @@ pub async fn handle(state: Arc<AppState>, req: Request<Body>, path: ProxyPath) -
         pending_row: Mutex::new(None),
         recorded: AtomicBool::new(false),
         log_content,
+        recording_offs,
         _open: state.drain.open(),
         state,
     };
