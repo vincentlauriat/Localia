@@ -455,6 +455,15 @@ pub fn rows(h: &Harness) -> Vec<Row> {
     .collect()
 }
 
+/// The requests counted in the statistics (`daily`).
+pub fn counted(h: &Harness) -> i64 {
+    let conn = rusqlite::Connection::open(h.data.path().join("usage.sqlite")).unwrap();
+    conn.query_row("SELECT COALESCE(SUM(requests), 0) FROM daily", [], |r| {
+        r.get(0)
+    })
+    .unwrap()
+}
+
 /// Recording happens once the client has its whole answer, so it may land just after.
 pub async fn wait_rows(h: &Harness, n: usize) -> Vec<Row> {
     for _ in 0..250 {

@@ -321,18 +321,41 @@ struct ProxyEraseSheet: View {
     @State private var working = false
     @State private var outcome: Outcome?
 
-    private enum Outcome { case done, failed(String) }
+    enum Outcome { case done, failed }
+
+    /// `initialOutcome` presets the outcome line (snapshots).
+    init(model: AppModel, initialOutcome: Outcome? = nil, close: @escaping () -> Void) {
+        self.model = model
+        self.close = close
+        _outcome = State(initialValue: initialOutcome)
+    }
+
+    /// Done only once the router confirmed it. Any other end reads the same: whatever the reason, some data may
+    /// be left.
+    static func erase(_ model: AppModel, log: Bool, stats: Bool) async -> Outcome {
+        do {
+            try await model.eraseProxyData(log: log, stats: stats)
+            return .done
+        } catch {
+            return .failed
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "Erase proxy data")).font(.headline)
-            Toggle(String(localized: "Request log"), isOn: $log)
-            Toggle(String(localized: "Statistics"), isOn: $stats)
+            // What "Erased." is about: not editable once sent.
+            Group {
+                Toggle(String(localized: "Request log"), isOn: $log)
+                Toggle(String(localized: "Statistics"), isOn: $stats)
+            }
+            .disabled(working)
             switch outcome {
             case .done:
                 Label(String(localized: "Erased."), systemImage: "checkmark.circle.fill").foregroundStyle(Theme.local)
-            case let .failed(text):
-                Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orange)
+            case .failed:
+                Label(String(localized: "The erase could not be confirmed. Some data may remain on this Mac. Try again."),
+                      systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orange)
                     .fixedSize(horizontal: false, vertical: true)
             case nil:
                 EmptyView()
@@ -340,7 +363,8 @@ struct ProxyEraseSheet: View {
             HStack {
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
-                Button(String(localized: "Close"), action: close).keyboardShortcut(.cancelAction)
+                // A large log takes a while: closing meanwhile would lose a failure.
+                Button(String(localized: "Close"), action: close).keyboardShortcut(.cancelAction).disabled(working)
                 Button(String(localized: "Erase"), role: .destructive) { erase() }
                     .disabled(!log && !stats || working)
             }
@@ -353,12 +377,7 @@ struct ProxyEraseSheet: View {
         working = true
         outcome = nil
         Task {
-            do {
-                try await model.eraseProxyData(log: log, stats: stats)
-                outcome = .done
-            } catch {
-                outcome = .failed(error.localizedDescription)
-            }
+            outcome = await Self.erase(model, log: log, stats: stats)
             working = false
         }
     }

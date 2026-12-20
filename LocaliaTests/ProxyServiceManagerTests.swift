@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import ServiceManagement
 import XCTest
 import LocaliaCore
@@ -104,6 +105,40 @@ private final class StubHTTP: @unchecked Sendable {
             return (Data(#"{"ok":true,"version":"\#(v)"}"#.utf8), 200)
         }
     }
+}
+
+/// A real loopback listener that answers 204 to each request after `delay` (the router cleaning a large log).
+private final class SlowListener: Sendable {
+    private let listener: NWListener
+    let port: Int
+
+    init(delay: TimeInterval) async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { c in
+            c.start(queue: .global())
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                    c.send(content: Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8),
+                           completion: .contentProcessed { _ in c.cancel() })
+                }
+            }
+        }
+        port = try await withCheckedThrowingContinuation { (k: CheckedContinuation<Int, Error>) in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready: listener.stateUpdateHandler = nil; k.resume(returning: Int(listener.port!.rawValue))
+                case let .failed(error): listener.stateUpdateHandler = nil; k.resume(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: .global())
+        }
+        self.listener = listener
+    }
+
+    func stop() { listener.cancel() }
 }
 
 @MainActor
@@ -367,6 +402,20 @@ final class ProxyServiceManagerTests: XCTestCase {
         XCTAssertFalse(answeredGarbage, "no usable health answer reads as silent")
         XCTAssertNil(m.route)
         XCTAssertEqual(m.state, .unknown)
+    }
+
+    /// Through the real sessions: the erase waits for a slow router, where a config push gives up after 1 s.
+    func test_erase_waitsForASlowRouter() async throws {
+        try "secret\n".write(to: dir.appendingPathComponent("token"), atomically: true, encoding: .utf8)
+        let slow = try await SlowListener(delay: 2.5)
+        defer { slow.stop() }
+        let m = ProxyServiceManager(registrar: FakeRegistrar(status: .enabled), appVersion: "6",
+                                    tokenURL: dir.appendingPathComponent("token"), port: slow.port)
+        do { try await m.push(ProxyConfig()); XCTFail("the listener is not slow enough to prove anything") } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+        try await m.erase(log: true, stats: true)
+        XCTAssertEqual(ProxyServiceManager.eraseTimeout, 300)
     }
 
     func test_erase_withoutToken_throws() async {

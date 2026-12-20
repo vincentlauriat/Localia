@@ -32,6 +32,9 @@ final class WindowManager {
     init(model: AppModel) {
         self.model = model
         self.usage = UsageModel(reader: model.usageReader)
+        // No `receive(on:)`: the pages are cleared before the erase returns, window open or not.
+        model.proxyDataErased.sink { [usage] erased in MainActor.assumeIsolated { usage.clear(erased) } }
+            .store(in: &bag)
         // `receive(on: main)`: the sink runs on the main thread, after the new value is stored.
         model.settings.$advancedMode.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.modeChanged() } }.store(in: &bag)

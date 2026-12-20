@@ -112,8 +112,8 @@ fn insert_writes_uppercase_id_local_day_and_daily_rollup() {
     let s = Store::open(&db(&d)).unwrap();
     let start = 1_763_035_200.0;
     let content = Content { request: b"{\"q\":1}".to_vec(), response: b"{\"a\":1}".to_vec(), truncated: true };
-    s.insert(&row(ID1, start, 1000, Some(50)), Some(&content)).unwrap();
-    s.insert(&row(ID2, start + 1.0, 500, Some(20)), None).unwrap();
+    s.insert(&row(ID1, start, 1000, Some(50)), Some(&content), s.erasures()).unwrap();
+    s.insert(&row(ID2, start + 1.0, 500, Some(20)), None, s.erasures()).unwrap();
     let c = Connection::open(db(&d)).unwrap();
     let ids: Vec<String> = c
         .prepare("SELECT id FROM requests ORDER BY start")
@@ -142,8 +142,8 @@ fn insert_writes_uppercase_id_local_day_and_daily_rollup() {
 fn unknown_output_tokens_do_not_grow_timed_columns() {
     let d = tempfile::tempdir().unwrap();
     let s = Store::open(&db(&d)).unwrap();
-    s.insert(&row(ID1, 1_763_035_200.0, 2000, Some(100)), None).unwrap();
-    s.insert(&row(ID2, 1_763_035_201.0, 5000, None), None).unwrap();
+    s.insert(&row(ID1, 1_763_035_200.0, 2000, Some(100)), None, s.erasures()).unwrap();
+    s.insert(&row(ID2, 1_763_035_201.0, 5000, None), None, s.erasures()).unwrap();
     let c = Connection::open(db(&d)).unwrap();
     let (to, td, dur, o): (i64, i64, i64, i64) = c
         .query_row("SELECT timed_output_tokens, timed_duration_ms, duration_ms, output_tokens FROM daily", [], |r| {
@@ -162,9 +162,9 @@ fn zero_output_or_zero_duration_rows_are_not_timed() {
     let d = tempfile::tempdir().unwrap();
     let s = Store::open(&db(&d)).unwrap();
     const ID3: &str = "0000000c-0000-0000-0000-00000000000c";
-    s.insert(&row(ID1, 1_763_035_200.0, 2000, Some(100)), None).unwrap();
-    s.insert(&row(ID2, 1_763_035_201.0, 5000, Some(0)), None).unwrap();
-    s.insert(&row(ID3, 1_763_035_202.0, 0, Some(40)), None).unwrap();
+    s.insert(&row(ID1, 1_763_035_200.0, 2000, Some(100)), None, s.erasures()).unwrap();
+    s.insert(&row(ID2, 1_763_035_201.0, 5000, Some(0)), None, s.erasures()).unwrap();
+    s.insert(&row(ID3, 1_763_035_202.0, 0, Some(40)), None, s.erasures()).unwrap();
     let c = Connection::open(db(&d)).unwrap();
     let (to, td, dur, o): (i64, i64, i64, i64) = c
         .query_row("SELECT timed_output_tokens, timed_duration_ms, duration_ms, output_tokens FROM daily", [], |r| {
@@ -186,9 +186,9 @@ fn purge_respects_retention_and_365_days() {
     let n = now.timestamp() as f64;
     let content = Content { request: vec![1], response: vec![2], truncated: false };
     // 10 days old (kept at 30 days retention), 40 days old (purged), 400 days old (purged, daily too)
-    s.insert(&row(ID1, n - 10.0 * 86400.0, 1, Some(1)), Some(&content)).unwrap();
-    s.insert(&row(ID2, n - 40.0 * 86400.0, 1, Some(1)), Some(&content)).unwrap();
-    s.insert(&row("0000000c-0000-0000-0000-00000000000c", n - 400.0 * 86400.0, 1, Some(1)), Some(&content)).unwrap();
+    s.insert(&row(ID1, n - 10.0 * 86400.0, 1, Some(1)), Some(&content), s.erasures()).unwrap();
+    s.insert(&row(ID2, n - 40.0 * 86400.0, 1, Some(1)), Some(&content), s.erasures()).unwrap();
+    s.insert(&row("0000000c-0000-0000-0000-00000000000c", n - 400.0 * 86400.0, 1, Some(1)), Some(&content), s.erasures()).unwrap();
     s.purge(now, 30).unwrap();
     let c = Connection::open(db(&d)).unwrap();
     assert_eq!(count(&c, "requests"), 1);
@@ -202,11 +202,115 @@ fn erase_log_and_stats_independently() {
     let d = tempfile::tempdir().unwrap();
     let s = Store::open(&db(&d)).unwrap();
     let content = Content { request: vec![1], response: vec![2], truncated: false };
-    s.insert(&row(ID1, 1_763_035_200.0, 1, Some(1)), Some(&content)).unwrap();
+    s.insert(&row(ID1, 1_763_035_200.0, 1, Some(1)), Some(&content), s.erasures()).unwrap();
     let c = Connection::open(db(&d)).unwrap();
     s.erase(true, false).unwrap();
     assert_eq!((count(&c, "requests"), count(&c, "content"), count(&c, "daily")), (0, 0, 1));
-    s.insert(&row(ID2, 1_763_035_200.0, 1, Some(1)), Some(&content)).unwrap();
+    s.insert(&row(ID2, 1_763_035_200.0, 1, Some(1)), Some(&content), s.erasures()).unwrap();
     s.erase(false, true).unwrap();
     assert_eq!((count(&c, "requests"), count(&c, "content"), count(&c, "daily")), (1, 1, 0));
+}
+
+const MARKER: &str = "LOCALIA-ERASED-MARKER";
+
+/// The database files that hold the marker, side files included.
+fn files_with_marker(d: &tempfile::TempDir) -> Vec<String> {
+    let mut found = Vec::new();
+    for f in std::fs::read_dir(d.path()).unwrap() {
+        let f = f.unwrap();
+        let bytes = std::fs::read(f.path()).unwrap();
+        if bytes.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()) {
+            found.push(f.file_name().to_string_lossy().into_owned());
+        }
+    }
+    found.sort();
+    found
+}
+
+fn marked_content() -> Content {
+    // Larger than a page: it fills overflow pages too.
+    let text = format!("{MARKER} ").repeat(1000).into_bytes();
+    Content { request: text.clone(), response: text, truncated: false }
+}
+
+fn marked_row(id: &str) -> RequestRow {
+    let mut r = row(id, 1_763_035_200.0, 1, Some(1));
+    r.folder = Some(format!("/tmp/{MARKER}"));
+    r
+}
+
+fn checkpoint(c: &Connection) {
+    let busy: i64 = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0)).unwrap();
+    assert_eq!(busy, 0);
+}
+
+#[test]
+fn erase_leaves_no_marker_in_any_file() {
+    for checkpointed in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&db(&d)).unwrap();
+        s.insert(&marked_row(ID1), Some(&marked_content()), s.erasures()).unwrap();
+        if checkpointed {
+            checkpoint(&Connection::open(db(&d)).unwrap());
+        }
+        assert!(!files_with_marker(&d).is_empty(), "the search sees it before the erase");
+        s.erase(true, true).unwrap();
+        assert_eq!(files_with_marker(&d), Vec::<String>::new());
+    }
+}
+
+/// Each part alone: the erased text goes, the kept part stays readable.
+#[test]
+fn erase_of_one_part_cleans_it_and_keeps_the_other() {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(&db(&d)).unwrap();
+    s.insert(&row(ID1, 1_763_035_200.0, 1, Some(1)), Some(&marked_content()), s.erasures()).unwrap();
+    assert!(!files_with_marker(&d).is_empty());
+    s.erase(true, false).unwrap();
+    assert_eq!(files_with_marker(&d), Vec::<String>::new());
+    assert_eq!(count(&Connection::open(db(&d)).unwrap(), "daily"), 1);
+
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(&db(&d)).unwrap();
+    s.insert(&row(ID1, 1_763_035_200.0, 1, Some(1)), None, s.erasures()).unwrap();
+    let c = Connection::open(db(&d)).unwrap();
+    c.execute("UPDATE daily SET folder = ?", [MARKER]).unwrap();
+    assert!(!files_with_marker(&d).is_empty());
+    s.erase(false, true).unwrap();
+    assert_eq!(files_with_marker(&d), Vec::<String>::new());
+    assert_eq!(count(&c, "requests"), 1);
+}
+
+/// 1.4.1 only deleted the rows: their text stayed in the free pages.
+#[test]
+fn erase_cleans_what_1_4_1_deleted() {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(&db(&d)).unwrap();
+    s.insert(&marked_row(ID1), Some(&marked_content()), s.erasures()).unwrap();
+    let c = Connection::open(db(&d)).unwrap();
+    c.execute_batch("DELETE FROM content; DELETE FROM requests; DELETE FROM daily").unwrap();
+    checkpoint(&c);
+    assert_eq!(files_with_marker(&d), vec!["usage.sqlite"]);
+    s.erase(true, false).unwrap();
+    assert_eq!(files_with_marker(&d), Vec::<String>::new());
+}
+
+#[test]
+fn erase_fails_while_a_read_is_open_then_succeeds() {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(&db(&d)).unwrap();
+    s.insert(&marked_row(ID1), Some(&marked_content()), s.erasures()).unwrap();
+    let reader = Connection::open(db(&d)).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    assert_eq!(count(&reader, "requests"), 1);
+    let open = s.erasures();
+    s.erase(true, true).unwrap_err();
+    // The rows are deleted all the same: a request open since before writes nothing.
+    s.insert(&row(ID2, 1_763_035_200.0, 1, Some(1)), None, open).unwrap();
+    let c = Connection::open(db(&d)).unwrap();
+    assert_eq!((count(&c, "requests"), count(&c, "daily")), (0, 0));
+    reader.execute_batch("COMMIT").unwrap();
+    // The reader stays connected, idle.
+    s.erase(true, true).unwrap();
+    assert_eq!(files_with_marker(&d), Vec::<String>::new());
 }

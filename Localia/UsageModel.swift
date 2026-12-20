@@ -23,11 +23,15 @@ final class UsageModel: ObservableObject {
     @Published var filter = RequestFilter()
     /// Set when a read fails (the previous data stays), cleared by the next successful refresh.
     @Published private(set) var lastError: String?
+    /// Moves when the log is erased: an open request detail is dropped then.
+    @Published private(set) var logErasures = 0
 
     private let reader: any UsageReading
     private let calendar: Calendar
     private var daily: [DailyTotal] = []
     private var asOf = Date()
+    /// Moves at each erase, log or statistics: a read started before one is discarded.
+    private var erasures = 0
     private var autoRefresh: Task<Void, Never>?
 
     init(reader: any UsageReading, calendar: Calendar = .current) {
@@ -43,12 +47,13 @@ final class UsageModel: ObservableObject {
     var filteredRequests: [RequestRecord] { filter.apply(requests) }
 
     func refresh(now: Date = Date()) async {
-        let reader = reader, limit = Self.requestLimit
+        let reader = reader, limit = Self.requestLimit, started = erasures
         let since = calendar.date(byAdding: .day, value: -Self.historyDays, to: now) ?? now
         do {
             let (totals, records) = try await Task.detached(priority: .utility) {
                 (try reader.dailyTotals(since: since), try reader.requests(since: since, limit: limit))
             }.value
+            guard started == erasures else { return }
             daily = totals
             asOf = now
             requests = records
@@ -56,15 +61,34 @@ final class UsageModel: ObservableObject {
             lastError = nil
             rebuild()
         } catch {
+            guard started == erasures else { return }
             lastError = error.localizedDescription
         }
     }
 
     /// The recorded request and response of one request, read off the main actor. Nil when none was recorded
-    /// (the user did not opt in), when the id is unknown, or when the read fails.
+    /// (the user did not opt in), when the id is unknown, when the read fails, or when the log was erased meanwhile.
     func content(for id: UUID) async -> RecordedContent? {
-        let reader = reader
-        return await Task.detached(priority: .userInitiated) { try? reader.content(for: id) }.value ?? nil
+        let reader = reader, started = logErasures
+        let content = await Task.detached(priority: .userInitiated) { try? reader.content(for: id) }.value ?? nil
+        return started == logErasures ? content : nil
+    }
+
+    /// The router confirmed an erase: what it removed leaves every page now, not at the next read. The reads in
+    /// progress may hold erased rows, so they are discarded and a new one starts.
+    func clear(_ erased: ErasedProxyData) {
+        erasures += 1
+        if erased.log {
+            logErasures += 1
+            requests = []
+            sessions = []
+            filter.tool = nil   // picked among the erased requests
+        }
+        if erased.stats {
+            daily = []
+            if report != nil { rebuild() }   // before the first read the pages claim nothing
+        }
+        Task { await refresh() }
     }
 
     private func rebuild() {

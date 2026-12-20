@@ -105,6 +105,10 @@ struct LogPage: View {
             let content = await usage.content(for: id)
             if !Task.isCancelled { loaded = Loaded(id: id, content: content) }
         }
+        .onChange(of: usage.logErasures) {
+            selection = nil
+            loaded = nil
+        }
     }
 
     /// Counts what the table shows: the filter narrows the last `usage.requests`, so say so when it is on.

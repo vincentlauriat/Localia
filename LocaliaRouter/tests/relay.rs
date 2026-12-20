@@ -5,7 +5,8 @@
 mod common;
 
 use common::stub::{
-    content, ports, routed, routing, rows, target, until, wait_rows, ManualClock, Reply, Step, Stub,
+    content, counted, ports, routed, routing, rows, target, until, wait_rows, ManualClock, Reply,
+    Step, Stub,
 };
 use common::{send, Harness, Reply as HttpReply, TOKEN};
 use localia_router::engine::EngineKind::{self, LlamaCpp, Mlx, Ollama};
@@ -333,6 +334,210 @@ async fn retention_changed_mid_stream_keeps_the_content() {
     let (req, resp, _) = content(&h, &id).expect("recording stayed on");
     assert_eq!(req, ANTHROPIC_STREAM.as_bytes());
     assert!(String::from_utf8_lossy(&resp).contains("message_stop"));
+}
+
+async fn erase(h: &Harness, log: bool, stats: bool) -> u16 {
+    let body = json!({"log": log, "stats": stats}).to_string();
+    send(
+        h.port,
+        "POST",
+        "/localia/erase",
+        &[("x-localia-token", TOKEN)],
+        body.as_bytes(),
+    )
+    .await
+    .status
+}
+
+/// Starts a stream with the content log on, after one complete request, and erases while it is held (204). Then
+/// the stream ends, or the client leaves. Returns once the router is done with the request.
+async fn erase_mid_stream(log: bool, stats: bool, client_leaves: bool) -> Harness {
+    let stubs = engines().await;
+    let first = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n";
+    let last = "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":3}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let hold = Arc::new(Notify::new());
+    let held = hold.clone();
+    stubs.0.on(move |_| {
+        Reply::sse(first).steps(vec![
+            Step::Data(first.into()),
+            Step::Wait(held.clone()),
+            Step::Data(last.into()),
+        ])
+    });
+    let h = router_on(Ollama, &stubs, true).await;
+    hold.notify_one();
+    let r = post(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+    assert_eq!(r.status, 200);
+    wait_rows(&h, 1).await;
+
+    let mut s = open_request(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+    s.read_count("message_start", 1).await;
+    assert_eq!(erase(&h, log, stats).await, 204);
+    assert_eq!(rows(&h).len(), if log { 0 } else { 1 });
+    assert_eq!(counted(&h), if stats { 0 } else { 1 });
+    if client_leaves {
+        drop(s);
+    } else {
+        hold.notify_one();
+        let r = s.finish().await;
+        assert_eq!(
+            r.body,
+            [first, last].concat().as_bytes(),
+            "the whole answer"
+        );
+    }
+    // What is kept proves the write took place; with nothing kept, leave it the time to.
+    match (log, stats) {
+        (true, false) => until("the request is counted", || counted(&h) == 2).await,
+        (false, _) => {
+            wait_rows(&h, 2).await;
+        }
+        (true, true) => tokio::time::sleep(Duration::from_millis(500)).await,
+    }
+    h
+}
+
+fn contents(h: &Harness) -> i64 {
+    let conn = rusqlite::Connection::open(h.data.path().join("usage.sqlite")).unwrap();
+    conn.query_row("SELECT COUNT(*) FROM content", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn log_erased_mid_stream_stays_empty_and_the_request_counts() {
+    let h = erase_mid_stream(true, false, false).await;
+    assert!(rows(&h).is_empty());
+    assert_eq!(contents(&h), 0);
+    assert_eq!(counted(&h), 2);
+}
+
+#[tokio::test]
+async fn statistics_erased_mid_stream_stay_empty_and_the_request_is_logged() {
+    let h = erase_mid_stream(false, true, false).await;
+    assert_eq!(counted(&h), 0);
+    let rows = rows(&h);
+    assert_eq!(rows.len(), 2);
+    assert!(content(&h, &rows[1].id).is_some());
+}
+
+#[tokio::test]
+async fn both_erased_mid_stream_stay_empty() {
+    let h = erase_mid_stream(true, true, false).await;
+    assert!(rows(&h).is_empty());
+    assert_eq!((contents(&h), counted(&h)), (0, 0));
+}
+
+#[tokio::test]
+async fn client_cancel_after_a_log_erase_writes_no_row() {
+    let h = erase_mid_stream(true, false, true).await;
+    assert!(rows(&h).is_empty());
+    assert_eq!(contents(&h), 0);
+}
+
+/// The client leaves before the answer's head: the drop guard writes the row, and obeys the erase too.
+#[tokio::test]
+async fn client_cancel_before_the_head_after_a_log_erase_writes_no_row() {
+    let stubs = engines().await;
+    let hold = Arc::new(Notify::new());
+    let held = hold.clone();
+    stubs
+        .0
+        .on(move |_| Reply::json("{}").steps(vec![Step::Wait(held.clone())]));
+    let h = router_on(Ollama, &stubs, true).await;
+    let body =
+        r#"{"model":"qwen3:8b","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}"#;
+    let s = open_request(&h, &path("ollama", "/v1/messages"), body).await;
+    until("the engine has the request", || !stubs.0.seen().is_empty()).await;
+    assert_eq!(erase(&h, true, false).await, 204);
+    drop(s);
+    until("the cancel is counted", || counted(&h) == 1).await;
+    assert!(rows(&h).is_empty());
+}
+
+/// A request that ends during a long erase waits for the store, but the settings do not wait with it: recording
+/// off is acknowledged at once.
+#[tokio::test]
+async fn settings_are_applied_while_an_erase_runs() {
+    let stubs = engines().await;
+    let first = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n";
+    let last = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let hold = Arc::new(Notify::new());
+    let held = hold.clone();
+    stubs.0.on(move |_| {
+        Reply::sse(first).steps(vec![
+            Step::Data(first.into()),
+            Step::Wait(held.clone()),
+            Step::Data(last.into()),
+        ])
+    });
+    let h = Arc::new(router_on(Ollama, &stubs, true).await);
+    let mut s = open_request(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+    s.read_count("message_start", 1).await;
+
+    // Another writer makes the erase last: it keeps the store for its 2 s busy wait.
+    let writer = rusqlite::Connection::open(h.data.path().join("usage.sqlite")).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let h2 = h.clone();
+    let erasing = tokio::spawn(async move { erase(&h2, false, true).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    hold.notify_one();
+    s.read_count("message_stop", 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!erasing.is_finished(), "the erase is still running");
+
+    let off = send(
+        h.port,
+        "POST",
+        "/localia/config",
+        &[("x-localia-token", TOKEN)],
+        br#"{"logContent":false,"retentionDays":7}"#,
+    );
+    // The app gives up after 1 s.
+    let off = tokio::time::timeout(Duration::from_secs(1), off).await;
+    assert_eq!(off.expect("the settings waited for the erase").status, 204);
+    writer.execute_batch("COMMIT").unwrap();
+    assert_eq!(erasing.await.unwrap(), 204);
+    let row = &wait_rows(&h, 1).await[0];
+    assert!(content(&h, &row.id).is_none(), "recording off was acknowledged first");
+}
+
+#[tokio::test]
+async fn requests_after_an_erase_are_recorded() {
+    for log_content in [true, false] {
+        let stubs = engines().await;
+        let sse = fixture("anthropic-stream-usage.sse");
+        stubs.0.on(move |_| Reply::sse(sse.clone()));
+        let h = router_on(Ollama, &stubs, log_content).await;
+        post(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+        wait_rows(&h, 1).await;
+        assert_eq!(erase(&h, true, true).await, 204);
+        assert_eq!((rows(&h).len(), counted(&h)), (0, 0));
+        post(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+        let row = &wait_rows(&h, 1).await[0];
+        assert_eq!(counted(&h), 1);
+        assert_eq!(content(&h, &row.id).is_some(), log_content);
+    }
+}
+
+/// A 204 means clean files: while another reader keeps the old pages alive the answer is a 500, and erasing
+/// again once it is gone succeeds.
+#[tokio::test]
+async fn erase_is_refused_while_a_reader_holds_the_database() {
+    let stubs = engines().await;
+    let sse = fixture("anthropic-stream-usage.sse");
+    stubs.0.on(move |_| Reply::sse(sse.clone()));
+    let h = router_on(Ollama, &stubs, true).await;
+    post(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+    wait_rows(&h, 1).await;
+    let reader = rusqlite::Connection::open(h.data.path().join("usage.sqlite")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let n: i64 = reader
+        .query_row("SELECT COUNT(*) FROM content", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(erase(&h, true, true).await, 500);
+    reader.execute_batch("COMMIT").unwrap();
+    assert_eq!(erase(&h, true, true).await, 204, "an idle connection");
 }
 
 #[tokio::test]
