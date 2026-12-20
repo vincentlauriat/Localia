@@ -22,3 +22,7 @@ LocaliaRouter/dist/
 .archify/
 .omc/
 _bmad-output/
+_bmad/
+.claude/
+.agents/
+skills-lock.json
