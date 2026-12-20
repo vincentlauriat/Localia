@@ -144,6 +144,7 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
 
     private let registrar: any ServiceRegistering
     private let fetch: Fetch
+    private let eraseFetch: Fetch
     /// `CFBundleVersion` of the app; nil accepts any service version, including a bundle-less "dev" service.
     private let appVersion: String?
     private let tokenURL: URL
@@ -157,7 +158,7 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
     private let log = Logger(subsystem: "fr.vincentlauriat.localia", category: "proxy")
 
     init(registrar: any ServiceRegistering = SMAppServiceRegistrar(),
-         fetch: @escaping Fetch = ProxyServiceManager.liveFetch(),
+         fetch: Fetch? = nil,
          appVersion: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
          tokenURL: URL = Paths.proxy().appendingPathComponent("token"),
          port: Int = LocaliaConstants.proxyPort,
@@ -165,7 +166,9 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
          deadline: Duration = .seconds(5),
          restartDeadline: Duration = ProxyServiceManager.defaultRestartDeadline) {
         self.registrar = registrar
-        self.fetch = fetch
+        self.fetch = fetch ?? Self.liveFetch()
+        // A test's fake answers everything, the erase too: it never reaches a real router.
+        self.eraseFetch = fetch ?? Self.liveFetch(timeout: Self.eraseTimeout)
         self.appVersion = appVersion
         self.tokenURL = tokenURL
         self.port = port
@@ -179,10 +182,13 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
     /// ~10 s; the new one then still has to start. 25 s covers 15 + 2 plus startup.
     nonisolated static let defaultRestartDeadline: Duration = .seconds(25)
 
-    /// Ephemeral session, 1 s per request: a health poll never waits on a hung connection.
-    nonisolated static func liveFetch() -> Fetch {
+    /// The router answers an erase once it has rewritten the database files: seconds on a large log.
+    nonisolated static let eraseTimeout: TimeInterval = 300
+
+    /// Ephemeral session, 1 s per request by default: a health poll never waits on a hung connection.
+    nonisolated static func liveFetch(timeout: TimeInterval = 1) -> Fetch {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 1
+        cfg.timeoutIntervalForRequest = timeout
         cfg.urlCache = nil
         cfg.httpCookieStorage = nil
         let session = URLSession(configuration: cfg)
@@ -316,12 +322,12 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
     }
 
     func push(_ config: ProxyConfig) async throws {
-        try await post("/localia/config", body: JSONEncoder().encode(config))
+        try await post("/localia/config", body: JSONEncoder().encode(config), with: fetch)
     }
 
     func erase(log: Bool, stats: Bool) async throws {
         struct Erase: Encodable { let log: Bool; let stats: Bool }
-        try await post("/localia/erase", body: JSONEncoder().encode(Erase(log: log, stats: stats)))
+        try await post("/localia/erase", body: JSONEncoder().encode(Erase(log: log, stats: stats)), with: eraseFetch)
     }
 
     func uninstall() async {
@@ -333,7 +339,7 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
         state = .unknown
     }
 
-    private func post(_ path: String, body: Data) async throws {
+    private func post(_ path: String, body: Data, with fetch: Fetch) async throws {
         guard let token = ProxyToken.load(at: tokenURL) else { throw ProxyServiceError.noToken }
         var req = URLRequest(url: url(path))
         req.httpMethod = "POST"

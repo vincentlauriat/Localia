@@ -51,5 +51,7 @@ final class ProxyStringsTests: XCTestCase {
         XCTAssertEqual(french("Click Restart, then try again."), "Cliquez sur Redémarrer, puis réessayez.")
         XCTAssertNil(strings["MLX models need it. Restart it, then try again."], "the old copy is gone")
         XCTAssertNotNil(french("Restart"))
+        XCTAssertEqual(french("The erase could not be confirmed. Some data may remain on this Mac. Try again."),
+                       "L'effacement n'a pas pu être confirmé. Des données peuvent rester sur ce Mac. Réessayez.")
     }
 }

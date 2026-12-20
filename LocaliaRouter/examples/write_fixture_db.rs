@@ -41,14 +41,16 @@ fn main() {
     let store = Store::open(path).unwrap();
 
     let content = Content { request: br#"{"q":1}"#.to_vec(), response: br#"{"a":1}"#.to_vec(), truncated: false };
-    store.insert(&base("00000000-0000-0000-0000-0000000000A1", EngineKind::Ollama), Some(&content)).unwrap();
+    store
+        .insert(&base("00000000-0000-0000-0000-0000000000A1", EngineKind::Ollama), Some(&content), store.erasures())
+        .unwrap();
 
     let mut b = base("00000000-0000-0000-0000-0000000000A2", EngineKind::LlamaCpp);
     b.model = Some("llama-model".into());
     b.output_tokens = None;
     b.routed_to = Some("llamaCpp".into());
     b.reason = Some("engine-down".into());
-    store.insert(&b, None).unwrap();
+    store.insert(&b, None, store.erasures()).unwrap();
 
     let mut c = base("00000000-0000-0000-0000-0000000000A3", EngineKind::Mlx);
     c.model = Some("mlx-model".into());
@@ -60,7 +62,7 @@ fn main() {
     c.error = Some("bad request".into());
     c.routed_to = None;
     c.reason = None;
-    store.insert(&c, None).unwrap();
+    store.insert(&c, None, store.erasures()).unwrap();
 
     // Fold the WAL into the main file so the fixture is a single self-contained file.
     drop(store);

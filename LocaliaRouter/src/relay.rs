@@ -12,7 +12,7 @@ use crate::metering::{error_message, requesting_usage, status_for, StreamMeter, 
 use crate::router::{Clock, Decision, Reason, RouteError};
 use crate::server::{error_body, json_response, AppState, Open};
 use crate::sse::{SseLine, SseParser};
-use crate::store::{Content, RequestRow, Status, CLIENT_CLOSED, ROUTER_SHUTTING_DOWN};
+use crate::store::{Content, Erasures, RequestRow, Status, CLIENT_CLOSED, ROUTER_SHUTTING_DOWN};
 use axum::body::{Body, Bytes};
 use axum::http::header::{self, HeaderName, HeaderValue};
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode};
@@ -351,6 +351,8 @@ struct Ctx {
     log_content: bool,
     /// `AppState::recording_offs` when `log_content` was read.
     recording_offs: u64,
+    /// The store's erase counts once the whole request body was in: the saved row leaves out what was erased since.
+    erasures: Erasures,
     /// Keeps a stop waiting for this request (see `server::Drain`).
     _open: Open,
 }
@@ -493,6 +495,7 @@ impl Ctx {
         let request = self.body.clone();
         let log_content = self.log_content();
         let recording_offs = self.recording_offs;
+        let erasures = self.erasures;
         let started_at = self.started_at;
         let duration_ms = self.started.elapsed().as_millis() as i64;
         let write = move |may_wait: bool| {
@@ -517,27 +520,30 @@ impl Ctx {
             };
             // Held across the insert: recording off is acknowledged after the gate was taken for writing, so either
             // this content was stored before, or it is not stored at all. An async thread never waits for the
-            // gate: when a config push holds it, the row goes without content.
-            let gate = match (log_content, may_wait) {
-                (false, _) => None,
-                (true, true) => Some(state.content_gate.read().unwrap_or_else(|e| e.into_inner())),
-                (true, false) => match state.content_gate.try_read() {
-                    Ok(g) => Some(g),
-                    Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
-                    Err(TryLockError::WouldBlock) => None,
-                },
+            // gate: when a config push holds it, the row goes without content. The gate is taken once the store
+            // is free: an erase holds the store for seconds, and the settings must not wait for it.
+            let gated_content = || {
+                let gate = match (log_content, may_wait) {
+                    (false, _) => None,
+                    (true, true) => Some(state.content_gate.read().unwrap_or_else(|e| e.into_inner())),
+                    (true, false) => match state.content_gate.try_read() {
+                        Ok(g) => Some(g),
+                        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+                        Err(TryLockError::WouldBlock) => None,
+                    },
+                };
+                let keep =
+                    gate.is_some() && state.recording_offs.load(Ordering::Acquire) == recording_offs;
+                let content = keep.then(|| Content {
+                    request: request[..request.len().min(CONTENT_CAP)].to_vec(),
+                    response: out.response,
+                    truncated: request.len() > CONTENT_CAP || out.truncated,
+                });
+                (content, gate)
             };
-            let keep =
-                gate.is_some() && state.recording_offs.load(Ordering::Acquire) == recording_offs;
-            let content = keep.then(|| Content {
-                request: request[..request.len().min(CONTENT_CAP)].to_vec(),
-                response: out.response,
-                truncated: request.len() > CONTENT_CAP || out.truncated,
-            });
-            if let Err(e) = state.store.insert(&r, content.as_ref()) {
+            if let Err(e) = state.store.insert_with(&r, erasures, gated_content) {
                 log::error!(target: crate::LOG_CATEGORY, "cannot record request: {e}");
             }
-            drop(gate);
             drop(open);
         };
         // The drop guard can run outside the runtime (at shutdown), and a cut request's row must be written
@@ -869,6 +875,7 @@ pub async fn handle(state: Arc<AppState>, req: Request<Body>, path: ProxyPath) -
         recorded: AtomicBool::new(false),
         log_content,
         recording_offs,
+        erasures: state.store.erasures(),
         _open: state.drain.open(),
         state,
     };

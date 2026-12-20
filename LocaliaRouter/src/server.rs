@@ -76,8 +76,8 @@ pub struct AppState {
     /// that reads it under the read lock knows whether recording went off since it started, even if it is on again.
     pub recording_offs: AtomicU64,
     /// Held for reading from the `recording_offs` check to the end of the content insert, and for writing by a
-    /// config push, taken before the `config` lock: config readers then never wait for an insert. Only blocking
-    /// threads may wait for it.
+    /// config push, taken before the `config` lock: config readers then never wait for an insert. Taken after the
+    /// store's connection, so a config push never waits for an erase. Only blocking threads may wait for it.
     pub(crate) content_gate: RwLock<()>,
     /// The number of the last config request received, then of the last one applied (moves under the `config`
     /// write lock).

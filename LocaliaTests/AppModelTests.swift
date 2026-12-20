@@ -729,12 +729,33 @@ final class AppModelTests: XCTestCase {
     func test_erase_goesToTheService_andItsErrorSurfaces() async throws {
         let proxy = FakeProxyService(state: .running(version: "dev"))
         let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy)
+        var announced: [ErasedProxyData] = []
+        let sink = model.proxyDataErased.sink { announced.append($0) }
+        defer { sink.cancel() }
         try await model.eraseProxyData(log: true, stats: false)
         XCTAssertEqual(proxy.erased.map { [$0.log, $0.stats] }, [[true, false]])
+        XCTAssertEqual(announced, [ErasedProxyData(log: true, stats: false)])
         proxy.eraseError = ProxyServiceError.status(500)
         do { try await model.eraseProxyData(log: false, stats: true); XCTFail("expected a throw") } catch {
             XCTAssertEqual(error as? ProxyServiceError, .status(500))
         }
+        XCTAssertEqual(announced.count, 1, "a failed erase clears nothing")
+    }
+
+    /// Refused, without a token (the router never ran) or without an answer: the sheet never says "Erased.", and
+    /// erasing again works.
+    func test_eraseSheet_saysErasedOnlyOnceConfirmed() async {
+        let proxy = FakeProxyService(state: .running(version: "dev"))
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy)
+        for error in [ProxyServiceError.status(500), ProxyServiceError.noToken, URLError(.cannotConnectToHost),
+                      URLError(.timedOut)] as [Error] {
+            proxy.eraseError = error
+            let outcome = await ProxyEraseSheet.erase(model, log: true, stats: true)
+            XCTAssertEqual(outcome, .failed, "\(error)")
+        }
+        proxy.eraseError = nil
+        let outcome = await ProxyEraseSheet.erase(model, log: true, stats: true)
+        XCTAssertEqual(outcome, .done)
     }
 
     private func folder() throws -> URL {

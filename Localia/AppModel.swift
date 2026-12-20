@@ -72,6 +72,9 @@ enum MenuBarState: Equatable { case off, local, degraded, down }
 /// answer; `notConfirmed`: it refused them, did not answer, or is known not to run.
 enum LogSettingsState: Equatable { case pending, confirmed, notConfirmed }
 
+/// The parts of the recorded usage an erase removed.
+struct ErasedProxyData: Equatable { let log: Bool; let stats: Bool }
+
 /// The single place that composes the core types. Views only read its state and call its methods.
 @MainActor
 final class AppModel: ObservableObject {
@@ -83,6 +86,8 @@ final class AppModel: ObservableObject {
     private let deps: AppDependencies
     /// Where the usage pages read what the proxy recorded.
     var usageReader: any UsageReading { deps.usage }
+    /// Sent when the router confirms an erase, in the same main-actor turn: what shows the usage clears it at once.
+    let proxyDataErased = PassthroughSubject<ErasedProxyData, Never>()
     private let tracker: SessionTracker
     private let recent: RecentFolders
     private let confirmMemory: @MainActor (MemoryWarning) async -> Bool
@@ -810,9 +815,10 @@ final class AppModel: ObservableObject {
         if engine.servesOneModel { await pushProxyConfig() }
     }
 
-    /// Settings "Erase…": throws the service's error, which the sheet shows inline.
+    /// Settings "Erase…": returns once the router confirmed it, and announces it; throws the service's error.
     func eraseProxyData(log: Bool, stats: Bool) async throws {
         try await proxy.erase(log: log, stats: stats)
+        proxyDataErased.send(ErasedProxyData(log: log, stats: stats))
     }
 
     /// In `everyClaude` scope a failed write would leave `claude` pointing at the old state: say so.

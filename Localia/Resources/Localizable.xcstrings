@@ -5745,6 +5745,22 @@
         }
       }
     },
+    "The erase could not be confirmed. Some data may remain on this Mac. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The erase could not be confirmed. Some data may remain on this Mac. Try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'effacement n'a pas pu être confirmé. Des données peuvent rester sur ce Mac. Réessayez."
+          }
+        }
+      }
+    },
     "The server answered HTTP %@.": {
       "localizations": {
         "en": {

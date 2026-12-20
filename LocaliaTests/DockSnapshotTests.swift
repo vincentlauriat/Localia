@@ -97,6 +97,15 @@ final class DockSnapshotTests: XCTestCase {
         try snapshot(SettingsView(model: model), named: "settings-engines-last", size: CGSize(width: 560, height: 700))
     }
 
+    /// The erase sheet once the router confirmed, and when it did not.
+    func test_eraseSheet_outcomes_light_dark() throws {
+        let model = makeModel(advanced: true)
+        for (outcome, name) in [(ProxyEraseSheet.Outcome.failed, "failed"), (.done, "done")] {
+            try snapshot(ProxyEraseSheet(model: model, initialOutcome: outcome) {}, named: "erase-sheet-\(name)",
+                         size: CGSize(width: 380, height: 220))
+        }
+    }
+
     func test_modelsPage_simple_and_advanced() async throws {
         for advanced in [false, true] {
             let model = makeModel(advanced: advanced)

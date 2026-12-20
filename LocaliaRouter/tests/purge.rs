@@ -59,9 +59,9 @@ async fn purges_at_start_then_every_hour() {
     {
         let s = Store::open(&db).unwrap();
         // default retention is 30 days
-        s.insert(&old_row("0000000a-0000-0000-0000-00000000000a", 40.0), None)
+        s.insert(&old_row("0000000a-0000-0000-0000-00000000000a", 40.0), None, s.erasures())
             .unwrap();
-        s.insert(&old_row("0000000b-0000-0000-0000-00000000000b", 1.0), None)
+        s.insert(&old_row("0000000b-0000-0000-0000-00000000000b", 1.0), None, s.erasures())
             .unwrap();
     }
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -87,9 +87,8 @@ async fn purges_at_start_then_every_hour() {
     eventually(&db, 1).await;
 
     // a row that is already too old, added behind the service's back, survives until the hour is up
-    Store::open(&db)
-        .unwrap()
-        .insert(&old_row("0000000c-0000-0000-0000-00000000000c", 90.0), None)
+    let s = Store::open(&db).unwrap();
+    s.insert(&old_row("0000000c-0000-0000-0000-00000000000c", 90.0), None, s.erasures())
         .unwrap();
     clock.advance(Duration::from_secs(3599));
     tokio::time::sleep(Duration::from_millis(300)).await;
