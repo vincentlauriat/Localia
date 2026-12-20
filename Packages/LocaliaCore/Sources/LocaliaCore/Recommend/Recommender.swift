@@ -10,7 +10,7 @@ public struct Recommender: Sendable {
     public static let bytesPerParam: [String: Double] = ["Q8_0": 1.05, "Q6_K": 0.80, "Q5_K_M": 0.68,
         "Q4_K_M": 0.58, "Q3_K_M": 0.48, "Q2_K": 0.37, "MXFP4": 0.53]
 
-    /// Runtime buffers llmfit adds to weights + KV cache (constant in llmfit 1.1.20).
+    /// Runtime buffers llmfit adds to weights + KV cache (constant from llmfit 1.1.20 to 1.1.26).
     public static let runtimeOverheadGB = 0.5
 
     public let maxCandidates: Int
