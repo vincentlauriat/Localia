@@ -6,6 +6,15 @@
     <description>Localia release feed</description>
     <language>en</language>
     <item>
+      <title>v1.4.2</title>
+      <pubDate>Mon, 21 Dec 2026 00:14:20 +0100</pubDate>
+      <sparkle:version>13</sparkle:version>
+      <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/vincentlauriat/Localia/releases/tag/v1.4.2</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/vincentlauriat/Localia/releases/download/v1.4.2/Localia-1.4.2.dmg" type="application/octet-stream" sparkle:edSignature="LWxfBHGASRdWoGuKFgluGCm/w7imad/pyO1F0pmuH0NQW30oYbjzfplIm+31bAlWW7EbHoslgPwHTHIHIdnMAQ==" length="18053820" />
+    </item>
+    <item>
       <title>v1.4.1</title>
       <pubDate>Sun, 22 Nov 2026 22:58:52 +0100</pubDate>
       <sparkle:version>12</sparkle:version>
