@@ -25,7 +25,7 @@ use serde::Deserialize;
 use std::convert::Infallible;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
@@ -72,6 +72,17 @@ pub struct ServiceConfig {
 pub struct AppState {
     pub store: Store,
     pub config: RwLock<ProxyConfig>,
+    /// How many times recording content was switched off. Moves only under the `config` write lock, so a request
+    /// that reads it under the read lock knows whether recording went off since it started, even if it is on again.
+    pub recording_offs: AtomicU64,
+    /// Held for reading from the `recording_offs` check to the end of the content insert, and for writing by a
+    /// config push, taken before the `config` lock: config readers then never wait for an insert. Only blocking
+    /// threads may wait for it.
+    pub(crate) content_gate: RwLock<()>,
+    /// The number of the last config request received, then of the last one applied (moves under the `config`
+    /// write lock).
+    config_received: AtomicU64,
+    config_applied: AtomicU64,
     pub config_path: PathBuf,
     pub token: String,
     pub service: ServiceConfig,
@@ -233,6 +244,10 @@ pub async fn serve_with(
     let state = Arc::new(AppState {
         store,
         config,
+        recording_offs: AtomicU64::new(0),
+        content_gate: RwLock::new(()),
+        config_received: AtomicU64::new(0),
+        config_applied: AtomicU64::new(0),
         config_path,
         token,
         service: cfg.clone(),
@@ -490,6 +505,43 @@ fn no_content() -> Response<Body> {
     StatusCode::NO_CONTENT.into_response()
 }
 
+#[derive(Debug)]
+enum ConfigError {
+    /// A config request received later is already applied.
+    Superseded,
+    Save(std::io::Error),
+}
+
+impl AppState {
+    /// The number of a config request, in order of arrival (from 1).
+    fn number_config_request(&self) -> u64 {
+        self.config_received.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Merges and saves config request `number`, unless a later one is already applied: the app may have given up
+    /// on this one and sent another. Blocking.
+    fn apply_config(&self, number: u64, incoming: ProxyConfig) -> Result<(), ConfigError> {
+        // Waits for the content being stored; none is stored after the answer to recording off.
+        let _gate = self.content_gate.write().unwrap_or_else(|e| e.into_inner());
+        // The write lock spans merge and save, so two pushes cannot interleave.
+        let mut current = self.config.write().unwrap_or_else(|e| e.into_inner());
+        if number < self.config_applied.load(Ordering::Acquire) {
+            return Err(ConfigError::Superseded);
+        }
+        let merged = current.clone().merged(incoming);
+        merged.save(&self.config_path).map_err(ConfigError::Save)?;
+        self.config_applied.store(number, Ordering::Release);
+        if current.log_content && !merged.log_content {
+            // Requests still open store no content from here on (`relay::Ctx::save`).
+            self.recording_offs.fetch_add(1, Ordering::AcqRel);
+        }
+        // The merged routing: an old app's body without `routing` keeps the saved one.
+        self.router.set_config(merged.routing.clone());
+        *current = merged;
+        Ok(())
+    }
+}
+
 async fn set_config(State(s): State<Arc<AppState>>, h: HeaderMap, body: Bytes) -> Response<Body> {
     if !authorized(&s, &h) {
         return unauthorized();
@@ -501,32 +553,26 @@ async fn set_config(State(s): State<Arc<AppState>>, h: HeaderMap, body: Bytes) -
             "Body must be a proxy config",
         );
     };
-    let state = s.clone();
-    let saved = tokio::task::spawn_blocking(move || {
-        // The write lock spans merge and save, so two pushes cannot interleave.
-        let mut current = state.config.write().unwrap_or_else(|e| e.into_inner());
-        let merged = current.clone().merged(incoming);
-        merged.save(&state.config_path)?;
-        // The merged routing: an old app's body without `routing` keeps the saved one.
-        state.router.set_config(merged.routing.clone());
-        *current = merged;
-        std::io::Result::Ok(())
-    })
-    .await;
-    match saved
-        .map_err(|e| e.to_string())
-        .and_then(|r| r.map_err(|e| e.to_string()))
-    {
-        Ok(()) => no_content(),
-        Err(err) => {
-            log::error!(target: crate::LOG_CATEGORY, "cannot save config: {err}");
-            error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "api_error",
-                "Cannot save the config",
-            )
-        }
+    let number = s.number_config_request();
+    match tokio::task::spawn_blocking(move || s.apply_config(number, incoming)).await {
+        Ok(Ok(())) => no_content(),
+        Ok(Err(ConfigError::Superseded)) => error_response(
+            StatusCode::CONFLICT,
+            "invalid_request_error",
+            "A later config is already applied",
+        ),
+        Ok(Err(ConfigError::Save(e))) => config_not_saved(&e),
+        Err(e) => config_not_saved(&e),
     }
+}
+
+fn config_not_saved(err: &dyn std::fmt::Display) -> Response<Body> {
+    log::error!(target: crate::LOG_CATEGORY, "cannot save config: {err}");
+    error_response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "api_error",
+        "Cannot save the config",
+    )
 }
 
 #[derive(Deserialize)]
@@ -586,4 +632,63 @@ async fn not_found(method: Method, uri: Uri) -> Response<Body> {
         "not_found_error",
         &format!("Not found: {method} {}", uri.path()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(dir: &std::path::Path) -> AppState {
+        let engine_ports = EnginePorts::default();
+        let http = reqwest::Client::new();
+        AppState {
+            store: Store::open(&dir.join("usage.sqlite")).unwrap(),
+            config: RwLock::default(),
+            recording_offs: AtomicU64::new(0),
+            content_gate: RwLock::default(),
+            config_received: AtomicU64::new(0),
+            config_applied: AtomicU64::new(0),
+            config_path: dir.join("config.json"),
+            token: "t".into(),
+            service: ServiceConfig {
+                port: 0,
+                data_dir: dir.into(),
+                sessions_dir: dir.into(),
+                engine_ports,
+                version: "1".into(),
+                read_timeout: Duration::from_secs(1),
+                max_body: 1024,
+                max_connections: 1,
+            },
+            router: Arc::new(Router::new(
+                Arc::new(HttpProbe::new(engine_ports, http.clone())),
+                Arc::new(SystemClock),
+                None,
+            )),
+            http,
+            drain: Arc::default(),
+        }
+    }
+
+    /// The app gave up on "on" and sent "off"; the router runs them in reverse order and stays on "off".
+    #[test]
+    fn an_older_config_request_never_replaces_a_newer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = state(dir.path());
+        let config = |log_content| ProxyConfig {
+            log_content,
+            ..ProxyConfig::default()
+        };
+        let on = s.number_config_request();
+        let off = s.number_config_request();
+        s.apply_config(off, config(false)).unwrap();
+        let late = s.apply_config(on, config(true));
+        assert!(!s.config.read().unwrap().log_content);
+        assert!(!ProxyConfig::load(&s.config_path).log_content);
+        assert!(matches!(late, Err(ConfigError::Superseded)));
+        // The next request is applied as usual.
+        s.apply_config(s.number_config_request(), config(true))
+            .unwrap();
+        assert!(s.config.read().unwrap().log_content);
+    }
 }

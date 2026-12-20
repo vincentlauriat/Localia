@@ -348,6 +348,199 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.proxyRestarting)
     }
 
+    // MARK: Recording and retention: pending, confirmed, not confirmed
+
+    /// REQ-01: pending until the router answers, then confirmed. The same for both settings.
+    func test_logSettings_pendingUntilTheRouterAnswers() async {
+        let proxy = FakeProxyService(state: .running(version: "dev"))
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy)
+        await model.ensureProxy()
+        XCTAssertEqual(model.logSettingsState, .confirmed)
+        let changes: [@MainActor () async -> Void] = [{ await model.setLogContent(true) },
+                                                      { await model.setLogRetentionDays(30) }]
+        for change in changes {
+            let before = proxy.pushed.count
+            proxy.holdPushes = true
+            let done = Task { await change() }
+            await waitUntil { proxy.pushed.count == before + 1 }
+            XCTAssertEqual(model.logSettingsState, .pending)
+            proxy.releasePushes()
+            await done.value
+            XCTAssertEqual(model.logSettingsState, .confirmed)
+        }
+        XCTAssertEqual(proxy.applied?.logContent, true)
+        XCTAssertEqual(proxy.applied?.retentionDays, 30)
+    }
+
+    /// REQ-02: at app start, the first check confirms the settings with no user action.
+    func test_logSettings_confirmedAtStart() async {
+        let proxy = FakeProxyService(state: .unknown)
+        proxy.stateAfterCheck = .running(version: "dev")
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy)
+        XCTAssertEqual(model.logSettingsState, .pending, "the first check has not run yet")
+        await model.startRouting()
+        XCTAssertEqual(model.logSettingsState, .confirmed)
+    }
+
+    /// REQ-03: refused, no token or no answer: not confirmed, and the choice stays visible.
+    func test_logSettings_notConfirmedWhenThePushFails() async {
+        let errors: [Error] = [ProxyServiceError.status(500), ProxyServiceError.noToken, URLError(.timedOut)]
+        for error in errors {
+            let proxy = FakeProxyService(state: .running(version: "dev"))
+            let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy) { $0.logContent = true }
+            await model.ensureProxy()
+            XCTAssertEqual(model.logSettingsState, .confirmed)
+            proxy.pushError = error
+            await model.setLogContent(false)
+            XCTAssertEqual(model.logSettingsState, .notConfirmed, "\(error)")
+            XCTAssertFalse(model.settings.logContent, "the requested choice stays visible")
+            XCTAssertEqual(proxy.applied?.logContent, true)
+        }
+    }
+
+    /// REQ-03: the router is known to be down, at start or later: not confirmed, never left pending, even back on
+    /// the value it acknowledged before.
+    func test_logSettings_notConfirmedWhileTheRouterIsDown() async {
+        let proxy = FakeProxyService(state: .unknown)
+        proxy.stateAfterCheck = .unavailable(reason: "off")
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy)
+        await model.startRouting()
+        XCTAssertEqual(model.logSettingsState, .notConfirmed)
+
+        proxy.stateAfterCheck = .running(version: "dev")
+        await model.ensureProxy()
+        XCTAssertEqual(model.logSettingsState, .confirmed)
+        let pushes = proxy.pushed.count
+        proxy.stateAfterCheck = nil
+        proxy.state = .unavailable(reason: "off")
+        for on in [true, false] {
+            await model.setLogContent(on)
+            XCTAssertEqual(model.logSettingsState, .notConfirmed)
+            XCTAssertEqual(model.settings.logContent, on)
+        }
+        XCTAssertEqual(proxy.pushed.count, pushes, "nothing is sent to a router known to be down")
+    }
+
+    /// REQ-04: a check found the router down and the choice changed meanwhile. Once it answers, the latest choice
+    /// is sent once, then confirmed and never repeated, with local mode off as well as on.
+    func test_logSettings_sentOnceWhenTheRouterComesBack() async throws {
+        for localMode in [false, true] {
+            let proxy = FakeProxyService(state: .unavailable(reason: "off"))
+            proxy.routeAnswers = false
+            let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy,
+                                  routePollInterval: .milliseconds(5), proxyRecheckInterval: .milliseconds(5)) {
+                $0.localModeOn = localMode; $0.logContent = true; $0.logRetentionDays = 7
+            }
+            await model.ensureProxy()
+            await model.setLogContent(false)
+            await model.setLogRetentionDays(30)
+            let checks = proxy.checks
+            let probes = proxy.probes
+            await waitUntil { proxy.probes >= probes + 3 }
+            XCTAssertEqual(proxy.checks, checks, "a silent router is not checked, so never restarted")
+            XCTAssertEqual(model.logSettingsState, .notConfirmed)
+            XCTAssertTrue(proxy.pushed.isEmpty)
+
+            proxy.stateAfterCheck = .running(version: "dev")
+            proxy.routeAnswers = true
+            proxy.answering = true
+            await waitUntil { model.logSettingsState == .confirmed }
+            XCTAssertEqual(proxy.applied?.logContent, false)
+            XCTAssertEqual(proxy.applied?.retentionDays, 30)
+            let probesOnceConfirmed = proxy.probes
+            try await Task.sleep(for: .milliseconds(60))
+            XCTAssertEqual(proxy.pushed.count, 1, "local mode \(localMode)")
+            XCTAssertLessThanOrEqual(proxy.probes, probesOnceConfirmed + 1, "the probe stops once confirmed")
+            await model.shutdown()
+        }
+    }
+
+    /// REQ-04: a refused choice is sent again until the router takes it, without a check of the service.
+    func test_logSettings_refusedChoiceIsResentUntilConfirmed() async {
+        let proxy = FakeProxyService(state: .running(version: "dev"))
+        proxy.pushError = ProxyServiceError.status(500)
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy, proxyRecheckInterval: .milliseconds(5))
+        await model.setLogContent(true)
+        await waitUntil { proxy.pushed.count >= 3 }
+        XCTAssertNil(proxy.applied)
+        proxy.pushError = nil
+        await waitUntil { model.logSettingsState == .confirmed }
+        XCTAssertEqual(proxy.applied?.logContent, true)
+        XCTAssertEqual(proxy.checks + proxy.restarts, 0)
+    }
+
+    /// An older router that keeps answering while every check finds it unavailable: the resend goes through the
+    /// growing wait, so it is not restarted on every probe.
+    func test_logSettings_resendBacksOffWhileNothingChanges() async {
+        let proxy = FakeProxyService(state: .unavailable(reason: "version"))
+        proxy.answering = true
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy, proxyRecheckInterval: .milliseconds(5))
+        await model.ensureProxy()
+        let before = proxy.checks, probes = proxy.probes
+        await waitUntil { proxy.probes >= probes + 40 }
+        let checks = proxy.checks - before
+        XCTAssertGreaterThanOrEqual(checks, 2, "it still checks")
+        XCTAssertLessThan(checks * 3, proxy.probes - probes, "checks \(checks), probes \(proxy.probes - probes)")
+        await model.shutdown()
+    }
+
+    /// Removing Localia from the shell unregisters the agent: a choice still waiting never registers it again.
+    func test_logSettings_resendStopsWhenTheServiceIsUninstalled() async throws {
+        let proxy = FakeProxyService(state: .unavailable(reason: "off"))
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy, proxyRecheckInterval: .milliseconds(5))
+        await model.ensureProxy()
+        await waitUntil { proxy.probes >= 1 }
+        await model.removeFromShell()
+        proxy.answering = true
+        let checks = proxy.checks
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(proxy.checks, checks)
+        XCTAssertEqual(model.logSettingsState, .notConfirmed)
+    }
+
+    /// REQ-05: on, then off while the first push waits: one push at a time, and the router ends on off.
+    func test_logSettings_latestChoiceWinsWhenTwoChangesOverlap() async {
+        let proxy = FakeProxyService(state: .running(version: "dev"))
+        proxy.holdPushes = true
+        let model = makeModel(engine: FakeEngine(installed: []), proxy: proxy)
+        let on = Task { await model.setLogContent(true) }
+        await waitUntil { proxy.pushed.count == 1 }
+        let off = Task { await model.setLogContent(false) }
+        await waitUntil { !model.settings.logContent }
+        XCTAssertEqual(model.logSettingsState, .pending)
+        proxy.releasePushes()
+        await on.value
+        await off.value
+        XCTAssertEqual(proxy.pushed.map(\.logContent), [true, false])
+        XCTAssertEqual(proxy.maxInFlight, 1)
+        XCTAssertEqual(proxy.applied?.logContent, false)
+        XCTAssertEqual(model.logSettingsState, .confirmed)
+    }
+
+    /// REQ-05: a routing push and a settings change overlap: the router ends on the latest of both.
+    func test_logSettings_andRoutingOverlap_endOnTheLatestOfBoth() async throws {
+        let proxy = FakeProxyService(state: .running(version: "dev"))
+        let model = makeModel(engine: FakeEngine(installed: ["m1", "m2"]), proxy: proxy) {
+            $0.lastModel = "m1"; $0.defaultModel = "m1"; $0.logContent = true
+        }
+        await model.setActiveEngine(.ollama)
+        await model.refreshAll()
+        let row = try XCTUnwrap(model.installed.first { $0.name == "m2" })
+        let before = proxy.pushed.count
+        proxy.holdPushes = true
+        let off = Task { await model.setLogContent(false) }
+        await waitUntil { proxy.pushed.count == before + 1 }
+        let routing = Task { await model.setDefault(row) }
+        await waitUntil { model.settings.lastModel == "m2" || model.settings.defaultModel == "m2" }
+        proxy.releasePushes()
+        await off.value
+        await routing.value
+        XCTAssertEqual(proxy.maxInFlight, 1)
+        XCTAssertEqual(proxy.applied?.logContent, false)
+        XCTAssertEqual(proxy.applied?.routing?.active?.model, "m2")
+        XCTAssertEqual(model.logSettingsState, .confirmed)
+    }
+
     /// The same llmfit candidate on the other engines, in priority order (llama.cpp, MLX, Ollama), each with its own
     /// engine's window; MLX's loaded model is named for the router.
     func test_routingConfig_listsSameCandidateOnOtherEngines_inOrder() async {
@@ -2321,6 +2514,14 @@ final class FakeProxyService: ProxyServiceControlling {
     private(set) var pushed: [ProxyConfig] = []
     private(set) var erased: [(log: Bool, stats: Bool)] = []
     var eraseError: Error?
+    var pushError: Error?
+    /// Until `releasePushes()`, a push is received but its answer waits (a slow router).
+    var holdPushes = false
+    private var heldPushes: [CheckedContinuation<Void, Never>] = []
+    private var inFlight = 0
+    private(set) var maxInFlight = 0
+    /// The config the router ended on: the last one it accepted.
+    private(set) var applied: ProxyConfig?
     /// What a quick probe sees; nil follows `state`.
     var answering: Bool?
     /// The state a check or a restart leaves; nil keeps it.
@@ -2336,7 +2537,23 @@ final class FakeProxyService: ProxyServiceControlling {
     func ensureRunning() async { checks += 1; if let stateAfterCheck { state = stateAfterCheck } }
     func restart() async { restarts += 1; if let stateAfterCheck { state = stateAfterCheck } }
     func answers() async -> Bool { probes += 1; return answering ?? isHealthy }
-    func push(_ config: ProxyConfig) async { pushed.append(config) }
+    /// Every push received, then refused with `pushError` when there is one. `pushed` lists them all.
+    func push(_ config: ProxyConfig) async throws {
+        pushed.append(config)
+        inFlight += 1
+        maxInFlight = max(maxInFlight, inFlight)
+        defer { inFlight -= 1 }
+        if holdPushes { await withCheckedContinuation { heldPushes.append($0) } }
+        if let pushError { throw pushError }
+        applied = config
+    }
+    /// Lets the pushes held so far answer, and the next ones answer at once.
+    func releasePushes() {
+        holdPushes = false
+        let held = heldPushes
+        heldPushes = []
+        held.forEach { $0.resume() }
+    }
     func erase(log: Bool, stats: Bool) async throws {
         if let eraseError { throw eraseError }
         erased.append((log, stats))

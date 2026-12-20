@@ -233,8 +233,8 @@ async fn content_stored_only_when_enabled() {
     assert_eq!(second.reason.as_deref(), Some("primary"));
 }
 
-/// The content log is read once per request: switching it on while an answer streams neither stores a
-/// half-empty content row for it nor drops one it already captured.
+/// Switching the content log on while an answer streams stores no half-empty content row for it: the log has to
+/// be on when the request starts. Switching it off covers the open requests too (the tests below).
 #[tokio::test]
 async fn content_log_toggled_mid_request_follows_its_start() {
     let stubs = engines().await;
@@ -269,6 +269,70 @@ async fn content_log_toggled_mid_request_follows_its_start() {
         content(&h, &row.id).is_none(),
         "the log was off when the request started"
     );
+}
+
+/// Starts a stream with the content log on, pushes each of `pushes` while it is held (a 204 each), then lets it
+/// end. Returns the router and the id of the one row recorded.
+async fn stream_across_config_pushes(pushes: &[&str]) -> (Harness, String) {
+    let stubs = engines().await;
+    let first = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n";
+    let last = "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":3}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let hold = Arc::new(Notify::new());
+    let held = hold.clone();
+    stubs.0.on(move |_| {
+        Reply::sse(first).steps(vec![
+            Step::Data(first.into()),
+            Step::Wait(held.clone()),
+            Step::Data(last.into()),
+        ])
+    });
+    let h = router_on(Ollama, &stubs, true).await;
+    let mut s = open_request(&h, &path("ollama", "/v1/messages"), ANTHROPIC_STREAM).await;
+    s.read_count("message_start", 1).await;
+    for body in pushes {
+        let r = send(
+            h.port,
+            "POST",
+            "/localia/config",
+            &[("x-localia-token", TOKEN)],
+            body.as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 204);
+    }
+    hold.notify_one();
+    s.read_count("message_stop", 1).await;
+    let rows = wait_rows(&h, 1).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].status, "ok");
+    assert_eq!(rows[0].output, Some(3), "the row itself is complete");
+    let id = rows[0].id.clone();
+    (h, id)
+}
+
+#[tokio::test]
+async fn content_log_switched_off_mid_stream_stores_no_content() {
+    let (h, id) = stream_across_config_pushes(&[r#"{"logContent":false,"retentionDays":7}"#]).await;
+    assert!(content(&h, &id).is_none(), "recording off was acknowledged");
+}
+
+/// Recording is on again when the stream ends, but it was off in between.
+#[tokio::test]
+async fn content_log_switched_off_then_on_mid_stream_stores_no_content() {
+    let (h, id) = stream_across_config_pushes(&[
+        r#"{"logContent":false,"retentionDays":7}"#,
+        r#"{"logContent":true,"retentionDays":7}"#,
+    ])
+    .await;
+    assert!(content(&h, &id).is_none(), "recording off was acknowledged");
+}
+
+#[tokio::test]
+async fn retention_changed_mid_stream_keeps_the_content() {
+    let (h, id) = stream_across_config_pushes(&[r#"{"logContent":true,"retentionDays":30}"#]).await;
+    let (req, resp, _) = content(&h, &id).expect("recording stayed on");
+    assert_eq!(req, ANTHROPIC_STREAM.as_bytes());
+    assert!(String::from_utf8_lossy(&resp).contains("message_stop"));
 }
 
 #[tokio::test]

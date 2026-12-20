@@ -353,6 +353,36 @@ final class PanelSnapshotTests: XCTestCase {
         }
     }
 
+    /// The log settings with each status under them: waiting, applied, not confirmed. Rendered for a look.
+    func testRendersLogSettingsStates() async throws {
+        let dir = outputDir
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let lang = Bundle.main.preferredLocalizations.first ?? "en"
+        for (state, name) in [(LogSettingsState.pending, "pending"), (.confirmed, "confirmed"),
+                              (.notConfirmed, "not-confirmed")] {
+            let proxy = FakeProxyService(state: .running(version: "dev"))
+            let model = makeModel(proxy: proxy)
+            proxy.holdPushes = state == .pending
+            if state == .notConfirmed { proxy.pushError = ProxyServiceError.status(500) }
+            let change = Task { await model.setLogContent(true) }
+            if state == .pending {
+                while proxy.pushed.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+            } else {
+                await change.value
+            }
+            XCTAssertEqual(model.logSettingsState, state)
+            for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+                let url = dir.appendingPathComponent("settings-log-\(name)-\(suffix)-\(lang).png")
+                render(Form { ProxyLogSection(model: model) }.formStyle(.grouped).frame(width: 520),
+                       appearance: appearance, to: url, width: 520)
+                let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+                XCTAssertGreaterThan(bytes, 5_000, url.lastPathComponent)
+            }
+            proxy.releasePushes()
+            await change.value
+        }
+    }
+
     /// The menu-bar icons come from the asset catalog (not an empty fallback), as templates with a label.
     func testMenuBarIconsComeFromTheAssetCatalog() throws {
         for on in [false, true] {

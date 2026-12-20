@@ -39,7 +39,8 @@ protocol ProxyServiceControlling: AnyObject {
     func restart() async
     /// A quick health probe (about 1 s), so a launch never trusts a stale `.running`.
     func answers() async -> Bool
-    func push(_ config: ProxyConfig) async
+    /// Returns once the router acknowledged `config`; throws when it refused it or did not answer.
+    func push(_ config: ProxyConfig) async throws
     func erase(log: Bool, stats: Bool) async throws
     /// Unregisters the LaunchAgent, so deleting the app leaves no agent behind.
     func uninstall() async
@@ -59,7 +60,7 @@ final class InertProxyService: ProxyServiceControlling, Sendable {
     func ensureRunning() async {}
     func restart() async {}
     func answers() async -> Bool { false }
-    func push(_ config: ProxyConfig) async {}
+    func push(_ config: ProxyConfig) async throws {}
     func erase(log: Bool, stats: Bool) async throws {}
     func uninstall() async {}
     var route: ProxyServiceManager.RouteStatus? { nil }
@@ -314,10 +315,8 @@ final class ProxyServiceManager: ObservableObject, ProxyServiceControlling {
         return h
     }
 
-    func push(_ config: ProxyConfig) async {
-        do { try await post("/localia/config", body: JSONEncoder().encode(config)) } catch {
-            log.error("config push failed: \(String(describing: error), privacy: .public)")
-        }
+    func push(_ config: ProxyConfig) async throws {
+        try await post("/localia/config", body: JSONEncoder().encode(config))
     }
 
     func erase(log: Bool, stats: Bool) async throws {
