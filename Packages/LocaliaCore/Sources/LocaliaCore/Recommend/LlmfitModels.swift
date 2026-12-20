@@ -5,7 +5,7 @@ public struct GGUFSource: Decodable, Sendable, Equatable {
     public let repo: String
 }
 
-/// One row of `llmfit recommend --json` (llmfit 1.1.20). Unknown keys are ignored.
+/// One row of `llmfit recommend --json` (llmfit 1.1.20 to 1.1.26; 1.1.26 adds `pp_size`). Unknown keys are ignored.
 public struct LlmfitRow: Decodable, Sendable {
     public let name: String
     public let provider: String

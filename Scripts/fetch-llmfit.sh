@@ -5,8 +5,8 @@
 # To bump: change VERSION and SHA256 together, taking the digest from the GitHub release asset page.
 set -euo pipefail
 
-VERSION="1.1.20"
-SHA256="d95629660505debdd3d8086a020512600ae1e1fcc35d89dc716424788497a73b"   # llmfit-v1.1.20-aarch64-apple-darwin.tar.gz
+VERSION="1.1.26"
+SHA256="e3c46da804ea4abed70258651a4389daea526a428e9f99a843c0192f78111151"   # llmfit-v1.1.26-aarch64-apple-darwin.tar.gz
 ASSET="llmfit-v${VERSION}-aarch64-apple-darwin.tar.gz"
 REPO="AlexsJones/llmfit"
 
