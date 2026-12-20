@@ -19,10 +19,10 @@ Les versions, charges et objectifs ci-dessous sont des propositions. Les cases i
 
 [AppModel](Localia/AppModel.swift#L669) enregistre la préférence avant transmission. [ProxyServiceManager](Localia/ProxyServiceManager.swift#L317) journalise une erreur sans la transmettre à l’appelant. Si la désactivation échoue, l’interface peut indiquer que la capture est arrêtée alors que le routeur continue à enregistrer localement du code ou des conversations.
 
-- [ ] Faire remonter les erreurs de `push` avec `async throws`.
-- [ ] Distinguer les préférences demandées des réglages confirmés pour la capture et la durée de conservation. Signaler un état inconnu ou en attente.
-- [ ] Réessayer à la reconnexion en donnant priorité au dernier choix.
-- [ ] Tester un refus HTTP, un routeur indisponible et deux changements rapides. La désactivation ne doit apparaître comme confirmée qu’après acquittement.
+- [x] Faire remonter les erreurs de `push` avec `async throws`.
+- [x] Distinguer les préférences demandées des réglages confirmés pour la capture et la durée de conservation. Signaler un état inconnu ou en attente.
+- [x] Réessayer à la reconnexion en donnant priorité au dernier choix.
+- [x] Tester un refus HTTP, un routeur indisponible et deux changements rapides. La désactivation ne doit apparaître comme confirmée qu’après acquittement.
 
 Charge estimée de 0,5 à 1 jour.
 
@@ -30,9 +30,9 @@ Charge estimée de 0,5 à 1 jour.
 
 Le [relais Rust](LocaliaRouter/src/relay.rs#L349) mémorise le choix de capture au début de la requête et écrit à la fin. L’[effacement SQLite](LocaliaRouter/src/store.rs#L237) supprime les lignes présentes. Une requête en cours peut donc alimenter à nouveau le journal après confirmation de l’effacement.
 
-- [ ] Définir une génération d’effacement indépendante pour le journal et les statistiques. Vérifier la génération lors de l’écriture sous la même synchronisation que l’effacement.
-- [ ] Invalider les données affichées, le détail sélectionné et les lectures antérieures dès confirmation.
-- [ ] Démarrer un flux, effacer, puis terminer le flux. Vérifier séparément journal seul, statistiques seules et les deux. Les nouvelles requêtes doivent rester comptabilisées selon les préférences.
+- [x] Définir une génération d’effacement indépendante pour le journal et les statistiques. Vérifier la génération lors de l’écriture sous la même synchronisation que l’effacement.
+- [x] Invalider les données affichées, le détail sélectionné et les lectures antérieures dès confirmation.
+- [x] Démarrer un flux, effacer, puis terminer le flux. Vérifier séparément journal seul, statistiques seules et les deux. Les nouvelles requêtes doivent rester comptabilisées selon les préférences.
 
 Charge estimée de 1 jour.
 
