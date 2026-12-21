@@ -119,6 +119,11 @@ public final class UsageStore: @unchecked Sendable {
     private let readOnly: Bool
     /// `PRAGMA user_version` read once at open; the v2 columns are selected only when it is 2 or more.
     private var schemaVersion = 0
+    /// The last result of `sessions()` and the `PRAGMA data_version` it was read at. Read-only stores only.
+    private var cachedSessions: (dataVersion: Int, sessions: [SessionSummary])?
+    /// How many times `sessions()` ran its query, for the tests.
+    private var aggregations = 0
+    var sessionAggregations: Int { queue.sync { aggregations } }
 
     public init(url: URL, readOnly: Bool) throws {
         self.readOnly = readOnly
@@ -242,6 +247,37 @@ public final class UsageStore: @unchecked Sendable {
                     usage: TokenUsage(input: Self.int(stmt, 11), output: Self.int(stmt, 12)), error: Self.text(stmt, 13),
                     routedTo: hasRoute ? Self.text(stmt, 14) : nil, reason: hasRoute ? Self.text(stmt, 15) : nil)
             }
+        }
+    }
+
+    /// The sessions of every kept request, newest first: the result of `SessionSummary.group` over all the
+    /// rows, aggregated by SQLite. A read-only store keeps it until another connection commits.
+    public func sessions() throws -> [SessionSummary] {
+        try queue.sync {
+            // Read before the rows: a commit in between only makes the next call read again. It does not move
+            // for this connection's own writes, so a store that writes never keeps the result.
+            let version = readOnly ? try query("PRAGMA data_version", []) { Int(sqlite3_column_int64($0, 0)) }.first : nil
+            if let version, let cachedSessions, cachedSessions.dataVersion == version { return cachedSessions.sessions }
+            aggregations += 1
+            // The times are computed from the reference date, as `Date` does, so the ends round the same way.
+            let start = "(start - \(Int(Date.timeIntervalBetween1970AndReferenceDate)).0)"
+            let parts = try query("""
+                SELECT session, engine, model, tool, folder, MIN(\(start)), MAX(\(start) + duration_ms / 1000.0),
+                       COUNT(*), SUM(input_tokens), SUM(output_tokens)
+                FROM requests GROUP BY session, engine, model, tool, folder
+                """, []) { stmt -> SessionSummary? in
+                guard let engine = EngineID(rawValue: Self.text(stmt, 1) ?? "") else { return nil }
+                return SessionSummary(
+                    id: Self.text(stmt, 0) ?? "", tool: Self.text(stmt, 3), folder: Self.text(stmt, 4), engine: engine,
+                    models: Self.text(stmt, 2).map { [$0] } ?? [],
+                    start: Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 5)),
+                    end: Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 6)),
+                    requests: Int(sqlite3_column_int64(stmt, 7)),
+                    inputTokens: Self.int(stmt, 8), outputTokens: Self.int(stmt, 9))
+            }
+            let sessions = SessionSummary.merge(parts)
+            if let version { cachedSessions = (version, sessions) }
+            return sessions
         }
     }
 

@@ -23,7 +23,34 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
         self.inputTokens = inputTokens; self.outputTokens = outputTokens
     }
 
-    /// Groups records by session, newest session first.
+    /// Merges the parts of each session, newest session first. A part covers the requests of one session that
+    /// share engine, model, tool and folder. Its start is its first request, so the parts in start order give
+    /// the first known values and the models in order of first use, as `group` does from the requests.
+    static func merge(_ parts: [SessionSummary]) -> [SessionSummary] {
+        Dictionary(grouping: parts, by: \.id).compactMap { _, group -> SessionSummary? in
+            let ordered = group.sorted { $0.start < $1.start }
+            guard var session = ordered.first else { return nil }
+            for part in ordered.dropFirst() {
+                session.tool = session.tool ?? part.tool
+                session.folder = session.folder ?? part.folder
+                for model in part.models where !session.models.contains(model) { session.models.append(model) }
+                session.end = max(session.end, part.end)
+                session.requests += part.requests
+                session.inputTokens = sum(session.inputTokens, part.inputTokens)
+                session.outputTokens = sum(session.outputTokens, part.outputTokens)
+            }
+            return session
+        }
+        .sorted { ($0.end, $0.id) > ($1.end, $1.id) }
+    }
+
+    /// Nil only when both counts are unknown.
+    private static func sum(_ a: Int?, _ b: Int?) -> Int? {
+        guard let a, let b else { return a ?? b }
+        return a + b
+    }
+
+    /// Groups records by session, newest session first. The reference `UsageStore.sessions()` is tested against.
     public static func group(_ records: [RequestRecord]) -> [SessionSummary] {
         Dictionary(grouping: records, by: \.session).compactMap { id, group -> SessionSummary? in
             let ordered = group.sorted { $0.start < $1.start }

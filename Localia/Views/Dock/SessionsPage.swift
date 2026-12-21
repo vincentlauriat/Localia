@@ -37,7 +37,7 @@ struct SessionsPage: View {
             }
             runningSection
             finishedSection
-            Text(String(localized: "Sessions that run direct are not counted, so they do not appear under Finished."))
+            Text(String(localized: "Finished sessions cover the whole kept log. A session that started before the retention period can be incomplete. Sessions that run direct are not counted."))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)

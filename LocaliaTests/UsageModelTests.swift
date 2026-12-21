@@ -42,9 +42,13 @@ final class FakeUsageReader: UsageReading, @unchecked Sendable {
         try lock.withLock { _reads += 1; if let _error { throw _error }; return _daily }
     }
     func requests(since: Date, limit: Int) throws -> [RequestRecord] {
-        let read = lock.withLock { _reads += 1; return Result { if let e = _error ?? _requestsError { throw e }; return _records } }
+        let read = lock.withLock { _reads += 1; return Result { if let e = _error ?? _requestsError { throw e }; return Array(_records.prefix(limit)) } }
         waitIfHeld()
         return try read.get()
+    }
+    /// Not counted in `reads`: a refresh reads the requests too.
+    func sessions() throws -> [SessionSummary] {
+        try lock.withLock { if let _error { throw _error }; return SessionSummary.group(_records) }
     }
     func content(for id: UUID) throws -> RecordedContent? {
         let read = lock.withLock { Result { if let _error { throw _error }; return _contents[id] } }
@@ -140,6 +144,25 @@ final class UsageModelTests: XCTestCase {
         reader.error = NSError(domain: "t", code: 1)
         let failed = await model.content(for: known.id)
         XCTAssertNil(failed, "a failed read shows as not recorded")
+    }
+
+    /// The log page keeps its limit; the sessions do not depend on it.
+    func test_sessions_coverMoreThanTheLogPageHolds() async {
+        let reader = FakeUsageReader()
+        func at(_ i: Int, _ session: String) -> RequestRecord {
+            var r = record("claude")
+            r.session = session
+            r.start = now.addingTimeInterval(-Double(i) * 60)
+            return r
+        }
+        // Newest first, as the store answers.
+        reader.records = (0..<2490).map { at($0, $0 % 2 == 0 ? "across" : "s\($0)") } + (2490..<2500).map { at($0, "old") }
+        let model = UsageModel(reader: reader, calendar: calendar)
+        await model.refresh(now: now)
+        XCTAssertEqual(model.requests.count, UsageModel.requestLimit)
+        XCTAssertEqual(model.sessions.count, 1247)
+        XCTAssertEqual(model.sessions.first { $0.id == "old" }?.requests, 10)
+        XCTAssertEqual(model.sessions.first { $0.id == "across" }?.inputTokens, 1245)
     }
 
     // MARK: Erase

@@ -38,10 +38,10 @@ Charge estimée de 1 jour.
 
 ### P2 · Calculer les sessions sur tout le journal conservé
 
-[UsageModel](Localia/UsageModel.swift#L12) reconstitue les sessions à partir des 2 000 dernières requêtes. Le [journal](Localia/Views/Dock/LogPage.swift#L110) précise cette limite. La [page Sessions](Localia/Views/Dock/SessionsPage.swift) peut omettre des sessions anciennes ou sous-estimer les tokens d’une session à cheval sur la limite.
+[UsageModel](Localia/UsageModel.swift) reconstituait les sessions à partir des 2 000 dernières requêtes, limite que garde le [journal](Localia/Views/Dock/LogPage.swift#L110). La [page Sessions](Localia/Views/Dock/SessionsPage.swift) pouvait omettre des sessions anciennes ou sous-estimer les tokens d’une session à cheval sur la limite. Corrigé le 21 décembre 2026.
 
-- [ ] Agréger par session en SQLite indépendamment de la pagination du journal. Préciser la période couverte et les limites liées à la rétention et aux accès directs.
-- [ ] Tester plus de 2 000 requêtes avec une session traversant la limite, une session ancienne et des compteurs absents. Comparer les résultats aux données conservées.
+- [x] Agréger par session en SQLite indépendamment de la pagination du journal. Préciser la période couverte et les limites liées à la rétention et aux accès directs.
+- [x] Tester plus de 2 000 requêtes avec une session traversant la limite, une session ancienne et des compteurs absents. Comparer les résultats aux données conservées.
 
 Charge estimée de 1 à 2 jours.
 

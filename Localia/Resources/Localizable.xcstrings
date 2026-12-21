@@ -8649,18 +8649,18 @@
         }
       }
     },
-    "Sessions that run direct are not counted, so they do not appear under Finished.": {
+    "Finished sessions cover the whole kept log. A session that started before the retention period can be incomplete. Sessions that run direct are not counted.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sessions that run direct are not counted, so they do not appear under Finished."
+            "value": "Finished sessions cover the whole kept log. A session that started before the retention period can be incomplete. Sessions that run direct are not counted."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les sessions en mode direct ne sont pas comptabilisées : elles n’apparaissent pas dans Terminées."
+            "value": "Les sessions terminées sont calculées sur tout le journal conservé. Une session commencée avant la période de conservation peut être incomplète. Les sessions en mode direct ne sont pas comptabilisées."
           }
         }
       }
