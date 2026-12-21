@@ -38,28 +38,30 @@ struct LogPage: View {
     }
 
     /// A 2xx answer that did not complete because the engine cut it or failed; not one the user cancelled.
-    static func isInterrupted(_ r: RequestRecord) -> Bool {
-        (200..<300).contains(r.httpStatus) && (r.status != "ok" || r.error != nil) && !r.isUserCancelled
-    }
+    static func isInterrupted(_ r: RequestRecord) -> Bool { r.outcome == .interrupted }
 
     /// "Cancelled" when the user stopped the request, "Interrupted" when a 2xx answer was cut, else the HTTP code.
     static func statusText(_ r: RequestRecord) -> String {
-        if r.isUserCancelled { return String(localized: "Cancelled") }
-        if isInterrupted(r) { return String(localized: "Interrupted") }
-        return r.httpStatus > 0 ? String(r.httpStatus) : "—"
+        switch r.outcome {
+        case .cancelled: String(localized: "Cancelled")
+        case .interrupted: String(localized: "Interrupted")
+        case .success, .failed: r.httpStatus > 0 ? String(r.httpStatus) : "—"
+        }
     }
 
-    /// Red in the table: an HTTP error, a recorded error (what Errors only keeps) or an interrupted answer.
+    /// Red in the table: a failed or interrupted request, exactly what Errors only keeps.
     /// A request the user cancelled is not one: it shows in grey.
-    static func isFailure(_ r: RequestRecord) -> Bool {
-        !r.isUserCancelled && (r.httpStatus >= 400 || r.error != nil || isInterrupted(r))
-    }
+    static func isFailure(_ r: RequestRecord) -> Bool { r.outcome.isError }
 
     /// How a request's status reads: a failure in red with an icon, a cancel in grey, anything else plain.
     enum StatusRole: Equatable { case normal, cancelled, failure }
 
     static func statusRole(_ r: RequestRecord) -> StatusRole {
-        isFailure(r) ? .failure : r.isUserCancelled ? .cancelled : .normal
+        switch r.outcome {
+        case .success: .normal
+        case .cancelled: .cancelled
+        case .interrupted, .failed: .failure
+        }
     }
 
     static func statusColor(_ r: RequestRecord) -> Color {
@@ -189,7 +191,7 @@ struct LogPage: View {
                     Text(verbatim: "\(String(localized: "In")) \(Self.tokens(r.usage.input)) · \(String(localized: "Out")) \(Self.tokens(r.usage.output)) · \(Self.speed(r)) \(String(localized: "tok/s"))")
                         .foregroundStyle(.secondary)
                     if let error = r.error {
-                        Text(verbatim: error).foregroundStyle(r.isUserCancelled ? Color.secondary : Theme.red)
+                        Text(verbatim: error).foregroundStyle(r.outcome == .cancelled ? Color.secondary : Theme.red)
                     }
                 }
                 .font(.caption)

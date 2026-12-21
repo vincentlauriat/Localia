@@ -40,11 +40,34 @@ public struct RequestRecord: Equatable, Sendable, Identifiable {
         status == "cancelled" && httpStatus < 400 && (error == nil || error == Self.clientClosedError)
     }
 
+    /// How the request ended: the one classification the log's label, colour and Errors only filter share.
+    public var outcome: RequestOutcome {
+        if isUserCancelled { return .cancelled }
+        if (200..<300).contains(httpStatus) && (status != "ok" || error != nil) { return .interrupted }
+        if httpStatus >= 400 || error != nil || status != "ok" { return .failed }
+        return .success
+    }
+
     /// Output tokens per second, only when both the output count and a positive duration are known.
     public var tokensPerSecond: Double? {
         guard let output = usage.output, durationMs > 0 else { return nil }
         return Double(output) / (Double(durationMs) / 1000)
     }
+}
+
+/// How a request ended, as the log shows and filters it.
+public enum RequestOutcome: Equatable, Sendable {
+    /// Completed normally.
+    case success
+    /// The user stopped it (Esc in Claude Code, a closed tab): not an error.
+    case cancelled
+    /// A 2xx answer that did not complete: the engine cut or failed the stream.
+    case interrupted
+    /// An HTTP error, a recorded error, or a non-ok status outside 2xx.
+    case failed
+
+    /// What Errors only keeps.
+    public var isError: Bool { self == .interrupted || self == .failed }
 }
 
 /// Request and response bodies of one request, recorded only when the user opted in.
