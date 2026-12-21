@@ -9,6 +9,7 @@ final class UsageModel: ObservableObject {
     /// Days of history read: covers the 90-day period and the 12-week heatmap.
     static let historyDays = 90
     static let heatmapDays = 84
+    /// The log page's rows. The sessions cover every kept request.
     static let requestLimit = 2000
 
     @Published var period: UsagePeriod = .week {
@@ -55,14 +56,15 @@ final class UsageModel: ObservableObject {
         let number = startedRefreshes
         let since = calendar.date(byAdding: .day, value: -Self.historyDays, to: now) ?? now
         do {
-            let (totals, records) = try await Task.detached(priority: .utility) {
-                (try reader.dailyTotals(since: since), try reader.requests(since: since, limit: limit))
+            let (totals, folded, records) = try await Task.detached(priority: .utility) {
+                (try reader.dailyTotals(since: since), try reader.sessions(),
+                 try reader.requests(since: since, limit: limit))
             }.value
             guard settle(number) else { return }
             daily = totals
             asOf = now
             requests = records
-            sessions = SessionSummary.group(records)
+            sessions = folded
             lastError = nil
             rebuild()
         } catch {

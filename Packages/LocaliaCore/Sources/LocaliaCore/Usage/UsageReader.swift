@@ -4,6 +4,8 @@ import Foundation
 public protocol UsageReading: Sendable {
     func dailyTotals(since: Date) throws -> [DailyTotal]
     func requests(since: Date, limit: Int) throws -> [RequestRecord]
+    /// The sessions of every kept request, newest first.
+    func sessions() throws -> [SessionSummary]
     func content(for id: UUID) throws -> RecordedContent?
 }
 
@@ -26,6 +28,10 @@ public final class UsageStoreReader: UsageReading, @unchecked Sendable {
 
     public func requests(since: Date, limit: Int) throws -> [RequestRecord] {
         try withStore { try $0.requests(since: since, limit: limit) } ?? []
+    }
+
+    public func sessions() throws -> [SessionSummary] {
+        try withStore { try $0.sessions() } ?? []
     }
 
     public func content(for id: UUID) throws -> RecordedContent? {

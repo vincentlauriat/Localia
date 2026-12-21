@@ -60,6 +60,7 @@ extension MLXRepoResolver: MLXRepoChecking {}
 struct InertUsageReader: UsageReading {
     func dailyTotals(since: Date) throws -> [DailyTotal] { [] }
     func requests(since: Date, limit: Int) throws -> [RequestRecord] { [] }
+    func sessions() throws -> [SessionSummary] { [] }
     func content(for id: UUID) throws -> RecordedContent? { nil }
 }
 
