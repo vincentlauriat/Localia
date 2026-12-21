@@ -56,10 +56,10 @@ Charge estimée de quelques heures.
 
 ### P2 · Écarter les lectures périmées
 
-Les lectures détachées de [UsageModel.refresh](Localia/UsageModel.swift#L45) pourraient terminer dans le désordre. Ce risque reste à reproduire.
+Les lectures détachées de [UsageModel.refresh](Localia/UsageModel.swift#L52) pouvaient terminer dans le désordre : une ancienne lecture remplaçait des données ou une erreur plus récentes. Reproduit le 21 décembre 2026, puis corrigé.
 
-- [ ] Simuler deux lectures dont la première termine en dernier, puis une lecture annulée pendant un effacement.
-- [ ] Protéger la publication des données et des erreurs avec une génération de rafraîchissement, sur le modèle de [pushGeneration](Localia/AppModel.swift#L686).
+- [x] Simuler deux lectures dont la première termine en dernier, puis une lecture annulée pendant un effacement.
+- [x] Protéger la publication des données et des erreurs en numérotant les rafraîchissements.
 
 ## 1.5 — Expérience utilisateur et performances
 
