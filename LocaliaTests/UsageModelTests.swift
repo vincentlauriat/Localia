@@ -236,6 +236,89 @@ final class UsageModelTests: XCTestCase {
         XCTAssertNil(model.lastError)
     }
 
+    // MARK: Overlapping reads
+
+    /// Starts a refresh whose read has its rows (or its error) and waits for the returned semaphore.
+    private func heldRefresh(_ reader: FakeUsageReader, _ model: UsageModel) async -> (Task<Void, Never>, DispatchSemaphore) {
+        let hold = reader.holdNextRead()
+        let task = Task { await model.refresh() }
+        await waitUntil("the read is held") { reader.isHeld }
+        return (task, hold)
+    }
+
+    func test_olderReadEndingLast_keepsTheNewerData() async {
+        let (reader, model) = await filled()
+        let (late, hold) = await heldRefresh(reader, model)
+        let fresh = record("pi")
+        reader.records = [fresh]
+        reader.daily = []
+        await model.refresh()
+        hold.signal()
+        await late.value
+        XCTAssertEqual(model.requests.map(\.id), [fresh.id])
+        XCTAssertEqual(model.sessions.count, 1)
+        XCTAssertEqual(model.overview?.totals.requests, 0)
+    }
+
+    func test_olderFailureEndingLast_showsNoError() async {
+        let (reader, model) = await filled()
+        reader.requestsError = NSError(domain: "t", code: 1)
+        let (late, hold) = await heldRefresh(reader, model)
+        reader.requestsError = nil
+        await model.refresh()
+        hold.signal()
+        await late.value
+        XCTAssertNil(model.lastError)
+    }
+
+    func test_olderSuccessEndingLast_keepsTheNewerError() async {
+        let (reader, model) = await filled()
+        let shown = model.requests
+        reader.records = [record("pi")]
+        let (late, hold) = await heldRefresh(reader, model)
+        reader.requestsError = NSError(domain: "t", code: 1)
+        await model.refresh()
+        hold.signal()
+        await late.value
+        XCTAssertNotNil(model.lastError)
+        XCTAssertEqual(model.requests, shown, "the late rows are discarded with it")
+    }
+
+    /// Reads that end in order all show: a slow read never keeps the pages from moving.
+    func test_overlappingReadsEndingInOrder_bothShow() async {
+        let (reader, model) = await filled()
+        let first = record("pi"), second = record("codex")
+        reader.records = [first]
+        let (older, holdOlder) = await heldRefresh(reader, model)
+        reader.records = [second]
+        let (newer, holdNewer) = await heldRefresh(reader, model)
+        holdOlder.signal()
+        await older.value
+        XCTAssertEqual(model.requests.map(\.id), [first.id], "shown while the newer one still reads")
+        holdNewer.signal()
+        await newer.value
+        XCTAssertEqual(model.requests.map(\.id), [second.id])
+    }
+
+    /// The window closes during a read (which goes on), then the log is erased. The read the erase starts is
+    /// held too, so only the erase itself can discard the late one.
+    func test_cancelledReadOverlappingAnErase_isDiscarded() async {
+        let (reader, model) = await filled()
+        let (late, hold) = await heldRefresh(reader, model)
+        late.cancel()
+        let fresh = record("pi")
+        reader.records = [fresh]
+        let holdNew = reader.holdNextRead()
+        model.clear(ErasedProxyData(log: true, stats: false))
+        await waitUntil("the read after the erase is held") { reader.isHeld }
+        hold.signal()
+        await late.value
+        XCTAssertTrue(model.requests.isEmpty, "the erased rows never come back")
+        XCTAssertTrue(model.sessions.isEmpty)
+        holdNew.signal()
+        await waitUntil("the read after the erase shows") { model.requests.map(\.id) == [fresh.id] }
+    }
+
     func test_contentReadOverlappingALogErase_isDiscarded() async {
         let (reader, model) = await filled()
         let id = model.requests[0].id

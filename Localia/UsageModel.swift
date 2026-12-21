@@ -30,8 +30,11 @@ final class UsageModel: ObservableObject {
     private let calendar: Calendar
     private var daily: [DailyTotal] = []
     private var asOf = Date()
-    /// Moves at each erase, log or statistics: a read started before one is discarded.
-    private var erasures = 0
+    /// Refreshes are numbered as they start. One ending after a newer one was shown, or started before an
+    /// erase (log or statistics), is outdated: its data or error is discarded.
+    private var startedRefreshes = 0
+    /// The newest refresh shown, or the last one started before an erase.
+    private var settledRefresh = 0
     private var autoRefresh: Task<Void, Never>?
 
     init(reader: any UsageReading, calendar: Calendar = .current) {
@@ -47,13 +50,15 @@ final class UsageModel: ObservableObject {
     var filteredRequests: [RequestRecord] { filter.apply(requests) }
 
     func refresh(now: Date = Date()) async {
-        let reader = reader, limit = Self.requestLimit, started = erasures
+        let reader = reader, limit = Self.requestLimit
+        startedRefreshes += 1
+        let number = startedRefreshes
         let since = calendar.date(byAdding: .day, value: -Self.historyDays, to: now) ?? now
         do {
             let (totals, records) = try await Task.detached(priority: .utility) {
                 (try reader.dailyTotals(since: since), try reader.requests(since: since, limit: limit))
             }.value
-            guard started == erasures else { return }
+            guard settle(number) else { return }
             daily = totals
             asOf = now
             requests = records
@@ -61,9 +66,16 @@ final class UsageModel: ObservableObject {
             lastError = nil
             rebuild()
         } catch {
-            guard started == erasures else { return }
+            guard settle(number) else { return }
             lastError = error.localizedDescription
         }
+    }
+
+    /// Whether the refresh may show its result; if so, the ones started before it no longer can.
+    private func settle(_ number: Int) -> Bool {
+        guard number > settledRefresh else { return false }
+        settledRefresh = number
+        return true
     }
 
     /// The recorded request and response of one request, read off the main actor. Nil when none was recorded
@@ -77,7 +89,7 @@ final class UsageModel: ObservableObject {
     /// The router confirmed an erase: what it removed leaves every page now, not at the next read. The reads in
     /// progress may hold erased rows, so they are discarded and a new one starts.
     func clear(_ erased: ErasedProxyData) {
-        erasures += 1
+        settledRefresh = startedRefreshes
         if erased.log {
             logErasures += 1
             requests = []
