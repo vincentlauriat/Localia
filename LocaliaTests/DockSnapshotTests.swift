@@ -288,6 +288,11 @@ final class DockSnapshotTests: XCTestCase {
         XCTAssertEqual(LogPage.statusRole(clean), .normal)
         XCTAssertEqual(LogPage.statusRole(failed), .failure)
         XCTAssertEqual(LogPage.statusRole(cut), .failure)
+        var noCode = clean
+        noCode.httpStatus = 0; noCode.status = "client_error"
+        XCTAssertEqual(LogPage.statusText(noCode), "—", "no HTTP code to show")
+        XCTAssertEqual(LogPage.statusRole(noCode), .failure, "a non-ok request without a code is red")
+        XCTAssertEqual(RequestFilter(errorsOnly: true).apply([noCode]).count, 1, "and Errors only keeps it")
     }
 
     func test_log_userCancel_isGreyCancelled_notAFailure() async {

@@ -46,4 +46,26 @@ final class RequestFilterTests: XCTestCase {
         XCTAssertEqual(RequestFilter(tool: "claude").apply([a, b, c]), [a, c])
         XCTAssertEqual(RequestFilter(engine: .mlx, tool: "claude").apply([a, b, c]), [c])
     }
+
+    func test_outcome_drivesErrorsOnly() {
+        let closed = RequestRecord.clientClosedError
+        let cases: [(RequestRecord, RequestOutcome, String)] = [
+            (rec(), .success, "200 ok"),
+            (rec(http: 399), .success, "399 ok"),
+            (rec(http: 500, status: "upstream_error"), .failed, "500"),
+            (rec(http: 404, status: "client_error"), .failed, "404"),
+            (rec(error: "boom"), .interrupted, "200 with an error"),
+            (rec(status: "upstream_error"), .interrupted, "200 cut without an error"),
+            (rec(http: 0, status: "client_error"), .failed, "no HTTP code, not ok"),
+            (rec(http: 0, error: "refused", status: "upstream_error"), .failed, "engine unreachable"),
+            (rec(error: closed, status: "cancelled"), .cancelled, "user cancel"),
+            (rec(status: "cancelled"), .cancelled, "cancel without an error"),
+            (rec(http: 500, error: closed, status: "cancelled"), .failed, "cancel after a 5xx"),
+            (rec(error: "engine stopped", status: "cancelled"), .interrupted, "cancel with an engine error"),
+        ]
+        for (r, expected, label) in cases {
+            XCTAssertEqual(r.outcome, expected, label)
+            XCTAssertEqual(RequestFilter(errorsOnly: true).apply([r]).count, expected.isError ? 1 : 0, label)
+        }
+    }
 }

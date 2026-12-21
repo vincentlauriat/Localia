@@ -49,8 +49,8 @@ Charge estimée de 1 à 2 jours.
 
 [LogPage](Localia/Views/Dock/LogPage.swift#L41) peut signaler une réponse 2xx interrompue sans erreur explicite que [RequestFilter](Packages/LocaliaCore/Sources/LocaliaCore/Usage/RequestFilter.swift) exclut du filtre des erreurs.
 
-- [ ] Centraliser la classification dans `RequestRecord` avec `RequestOutcome` et les cas `success`, `cancelled`, `interrupted`, `failed`.
-- [ ] Vérifier que couleur, libellé et filtre concordent pour chaque cas, notamment les annulations volontaires.
+- [x] Centraliser la classification dans `RequestRecord` avec `RequestOutcome` et les cas `success`, `cancelled`, `interrupted`, `failed`.
+- [x] Vérifier que couleur, libellé et filtre concordent pour chaque cas, notamment les annulations volontaires.
 
 Charge estimée de quelques heures.
 
