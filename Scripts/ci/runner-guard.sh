@@ -17,11 +17,12 @@ refuse() {
   pid=$PPID
   while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
     case "$(ps -o comm= -p "$pid")" in
-      */Runner.Worker | Runner.Worker) sleep 1; kill -9 "$pid"; exit 1 ;;
+      */Runner.Worker | Runner.Worker) sleep 1; kill -9 "$pid" && exit 1 ;;
     esac
     pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
   done
-  exit 1
+  # Nothing to kill: hold the job here, so that no later step starts.
+  while :; do sleep 60; done
 }
 
 [ "${GITHUB_EVENT_NAME:-}" = "push" ] || refuse "event '${GITHUB_EVENT_NAME:-none}', only push is allowed"

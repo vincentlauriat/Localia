@@ -1,7 +1,8 @@
 name: CI
 
 # Runs on the owner's Mac, on pushes to this repository only. Never add a pull_request trigger here: the Mac refuses
-# it anyway (Scripts/ci/runner-guard.sh). Pull requests from outside are tested by external.yml, on GitHub's Macs.
+# it anyway (Scripts/ci/runner-guard.sh). Code merged from outside does run here: before the first such merge, move
+# this workflow to GitHub's Macs (runner: xcode-27). Pull requests from outside are tested by external.yml, on GitHub's Macs.
 on:
   push:
     branches-ignore: ['dependabot/**']

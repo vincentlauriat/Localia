@@ -3,9 +3,10 @@
 set -u
 GUARD="${1:-$(cd "$(dirname "$0")" && pwd)/runner-guard.sh}"
 T="$(mktemp -d)"; trap 'rm -r "$T"' EXIT
-# Tested without its kill: in CI, it would stop the job that runs this test.
+# Tested without its kill, which would stop the CI job that runs this test, and without its endless wait.
 grep -q 'kill -9 "$pid"' "$GUARD" || { echo "FAIL the guard no longer kills a refused job"; exit 1; }
-sed 's/kill -9 "$pid"/:/' "$GUARD" > "$T/guard.sh"
+grep -q 'while :; do sleep 60; done' "$GUARD" || { echo "FAIL the guard no longer holds a refused job"; exit 1; }
+sed -e 's/kill -9 "$pid"/:/' -e 's/while :; do sleep 60; done/exit 1/' "$GUARD" > "$T/guard.sh"
 SHA=1111111111111111111111111111111111111111
 R=vincentlauriat/Localia
 good='{"repository":{"full_name":"'$R'"},"sender":{"login":"vincentlauriat"},"pusher":{"name":"vincentlauriat"},"ref":"refs/heads/feat/x","deleted":false,"after":"'$SHA'"}'
