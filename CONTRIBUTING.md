@@ -16,4 +16,4 @@ Issues in French or English are welcome. This repository is public: never post f
 4. Open a pull request with `Closes #<issue>`: merging it closes the issue.
 5. CI must be green. Pull requests are squash-merged.
 
-CI runs the LocaliaCore tests, the router tests, and the app build and tests. Tests that need a real engine or model are skipped there: run them locally. Signing, notarization and releases run locally, never in CI.
+CI runs the LocaliaCore tests, the router tests, and the app build and tests. A pull request from a fork runs on GitHub's Macs, after the maintainer's approval; the maintainer's own branches run on a private Mac, which refuses everything else (`Scripts/ci/runner-guard.sh`). Tests that need a real engine or model are skipped there: run them locally. Signing, notarization and releases run locally, never in CI.

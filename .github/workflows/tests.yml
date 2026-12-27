@@ -1,0 +1,70 @@
+name: Tests
+
+# Called by ci.yml (the owner's Mac) and external.yml (GitHub's Macs).
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: '1.98'
+
+# macOS only: the router logs through the macOS unified log (oslog) and the packages target macOS.
+jobs:
+  core:
+    name: LocaliaCore
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner guard
+        run: Scripts/ci/test-runner-guard.sh
+      - name: Test
+        run: swift test --package-path Packages/LocaliaCore
+
+  router:
+    name: Router
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install 1.98 --profile minimal --no-self-update
+      - name: Test
+        run: cargo test --locked --manifest-path LocaliaRouter/Cargo.toml
+
+  # xcodegen and the Xcode build both fetch llmfit (pinned, SHA-256 verified) and build the universal router.
+  app:
+    name: App
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install 1.98 --profile minimal --no-self-update --target aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build
+        run: >
+          xcodebuild -project Localia.xcodeproj -scheme Localia -configuration Debug
+          -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/DerivedData"
+          build-for-testing CODE_SIGNING_ALLOWED=NO
+      - name: Test
+        run: >
+          xcodebuild -project Localia.xcodeproj -scheme Localia -configuration Debug
+          -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/DerivedData"
+          test-without-building CODE_SIGNING_ALLOWED=NO
+          -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120
