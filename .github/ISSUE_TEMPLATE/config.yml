@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Présentation et guide / Overview and guide
+    url: https://vincentlauriat.github.io/Localia/
+    about: Installation, réglages et questions courantes.
+  - name: Feuille de route / Roadmap
+    url: https://github.com/vincentlauriat/Localia/blob/main/ROADMAP.md
+    about: Ce qui est prévu.

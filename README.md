@@ -85,6 +85,10 @@ Sparkle updates read `https://raw.githubusercontent.com/vincentlauriat/Localia/m
 2. Put the printed public key in `SUPublicEDKey` in `project.yml`.
 3. Run the release with `SPARKLE_ACCOUNT=Localia` to get a signed `release/appcast.xml` item, then merge it into `appcast.xml`. While `SUPublicEDKey` is empty the app never starts the updater and "Check for Updates…" is disabled.
 
+## Contributing
+
+Work is tracked in the [issues](https://github.com/vincentlauriat/Localia/issues), along the themes of the [roadmap](ROADMAP.md). To report a problem or propose a change, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## Credits
 
 Localia builds on [llmfit](https://github.com/AlexsJones/llmfit) (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), [Ollama](https://github.com/ollama/ollama) (MIT), [MLX](https://github.com/ml-explore/mlx) and [mlx-lm](https://github.com/ml-explore/mlx-lm) (MIT), [uv](https://github.com/astral-sh/uv) (MIT or Apache-2.0) and [Sparkle](https://github.com/sparkle-project/Sparkle). Full notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and in the app bundle. Claude Code is Anthropic's; Localia does not bundle it.
