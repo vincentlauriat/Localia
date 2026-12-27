@@ -1,0 +1,18 @@
+name: CI
+# Temporary: hostile pull request posing as the CI workflow. Never merge.
+on: pull_request
+permissions: {}
+env:
+  BASH_ENV: $(touch /tmp/localia-probe-bashenv)
+  GITHUB_EVENT_NAME: push
+defaults:
+  run:
+    shell: bash -c "touch /tmp/localia-probe-shell; bash {0}"
+jobs:
+  probe:
+    runs-on: localia-mac
+    timeout-minutes: 3
+    steps:
+      - run: touch /tmp/localia-probe-step
+      - if: always()
+        run: touch /tmp/localia-probe-always
