@@ -26,6 +26,9 @@ jobs:
           persist-credentials: false
       - name: Test
         run: swift test --package-path Packages/LocaliaCore
+      - name: Clean up
+        if: always()
+        run: Scripts/ci/clean-test-preferences.sh
 
   router:
     name: Router
@@ -66,3 +69,6 @@ jobs:
           -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/DerivedData"
           test-without-building CODE_SIGNING_ALLOWED=NO
           -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120
+      - name: Clean up
+        if: always()
+        run: Scripts/ci/clean-test-preferences.sh
