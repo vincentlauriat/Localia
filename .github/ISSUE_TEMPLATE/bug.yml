@@ -1,0 +1,59 @@
+name: Signaler un problème / Bug report
+description: Quelque chose ne fonctionne pas comme prévu. English is welcome.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ce dépôt est public : retirez chemins de dossiers, questions, réponses, code, clés et jetons avant d'envoyer. Ne joignez pas `usage.sqlite`.
+        *This repository is public: remove folder paths, prompts, answers, code, keys and tokens first. Do not attach `usage.sqlite`.*
+  - type: input
+    id: version
+    attributes:
+      label: Version de Localia / Localia version
+      placeholder: 1.4.3
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS, puce et mémoire / macOS, chip and memory
+      placeholder: macOS 27.4, M5, 24 Go
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Moteur / Engine
+      options: [llama.cpp, MLX, Ollama, Je ne sais pas / Not sure]
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Outil / Coding tool
+      options: [Claude Code, Codex, OpenCode, Pi, Aucun / None]
+  - type: input
+    id: model
+    attributes:
+      label: Modèle / Model
+      placeholder: Qwen3-8B
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Simple, Avancé / Advanced, Je ne sais pas / Not sure]
+  - type: textarea
+    id: actual
+    attributes:
+      label: Que se passe-t-il ? / What happens?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Qu'attendiez-vous ? / What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour le reproduire, captures / Steps, screenshots

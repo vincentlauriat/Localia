@@ -4,7 +4,7 @@ Analyse du 19 décembre 2026 · Version 1.4.1 · Révision `eb5078f`
 
 **Priorité immédiate — garantir que les choix de confidentialité affichés correspondent à ce que fait le routeur.** Les deux évolutions produit à privilégier ensuite sont le benchmark sur le Mac de l’utilisateur et les profils par projet.
 
-Les versions, charges et objectifs ci-dessous sont des propositions. Les cases indiquent les travaux à valider avant de les considérer comme terminés. Le fichier local `TODOS.md`, ignoré par Git, conserve le suivi opérationnel et l’historique.
+Les versions, charges et objectifs ci-dessous sont des propositions. Les cases indiquent les travaux à valider avant de les considérer comme terminés. Le suivi au quotidien se fait dans les [issues](https://github.com/vincentlauriat/Localia/issues).
 
 | Version proposée | Objectif | Charge indicative |
 | --- | --- | --- |
@@ -65,22 +65,22 @@ Les lectures détachées de [UsageModel.refresh](Localia/UsageModel.swift#L52) p
 
 ### Diagnostic et installation initiale
 
-- [ ] Afficher l’état du routeur, des ports, des permissions, du shell, des moteurs, du modèle chargé, de l’agent, du contexte et de l’espace disque.
-- [ ] Proposer des réparations sélectionnables et vérifier leur résultat. Exclure par défaut conversations, secrets et chemins personnels de l’export.
-- [ ] Tester la première installation, son annulation et sa reprise après panne réseau ou manque d’espace. Indiquer l’étape à reprendre.
+- [ ] Afficher l’état du routeur, des ports, des permissions, du shell, des moteurs, du modèle chargé, de l’agent, du contexte et de l’espace disque. ([#49](https://github.com/vincentlauriat/Localia/issues/49))
+- [ ] Proposer des réparations sélectionnables et vérifier leur résultat. Exclure par défaut conversations, secrets et chemins personnels de l’export. ([#50](https://github.com/vincentlauriat/Localia/issues/50))
+- [ ] Tester la première installation, son annulation et sa reprise après panne réseau ou manque d’espace. Indiquer l’étape à reprendre. ([#51](https://github.com/vincentlauriat/Localia/issues/51))
 
 ### Téléchargements
 
-- [ ] Ajouter une file à concurrence limitée, la vitesse, le temps restant et un contrôle préalable de l’espace libre.
-- [ ] Permettre pause et reprise, y compris après redémarrage, lorsque la source le permet. Vérifier l’intégrité avant installation.
-- [ ] Identifier les téléchargements incomplets et les fichiers volumineux inutilisés. Présenter les fichiers avant nettoyage.
+- [ ] Ajouter une file à concurrence limitée, la vitesse, le temps restant et un contrôle préalable de l’espace libre. ([#52](https://github.com/vincentlauriat/Localia/issues/52))
+- [ ] Permettre pause et reprise, y compris après redémarrage, lorsque la source le permet. Vérifier l’intégrité avant installation. ([#53](https://github.com/vincentlauriat/Localia/issues/53))
+- [ ] Identifier les téléchargements incomplets et les fichiers volumineux inutilisés. Présenter les fichiers avant nettoyage. ([#54](https://github.com/vincentlauriat/Localia/issues/54))
 
 ### Architecture et maintenabilité
 
 Conserver SwiftUI, LocaliaCore et le routeur Rust. Réduire progressivement les responsabilités de [AppModel](Localia/AppModel.swift), qui regroupe notamment recommandations, recherche Hugging Face, moteurs, sessions, mode local, réseau et installation.
 
-- [ ] Extraire d’abord `DownloadManager` et `RoutingManager` avec des tests préservant les comportements actuels.
-- [ ] Séparer ensuite les autres responsabilités à mesure que les fonctionnalités évoluent.
+- [ ] Extraire d’abord `DownloadManager` et `RoutingManager` avec des tests préservant les comportements actuels. ([#55](https://github.com/vincentlauriat/Localia/issues/55))
+- [ ] Séparer ensuite les autres responsabilités à mesure que les fonctionnalités évoluent. ([#56](https://github.com/vincentlauriat/Localia/issues/56))
 
 | Composant cible | Responsabilité |
 | --- | --- |
@@ -105,10 +105,10 @@ Conserver SwiftUI, LocaliaCore et le routeur Rust. Réduire progressivement les 
 
 [UsageModel](Localia/UsageModel.swift) prévoit une lecture toutes les cinq secondes lorsque le rafraîchissement automatique est actif. Mesurer le coût avec la fenêtre ouverte puis masquée, avec et sans session, avant de modifier les fréquences.
 
-- [ ] Établir une référence reproductible avec matériel, version de macOS, moteur, modèle et taille du journal.
-- [ ] Évaluer les lectures incrémentales, la pagination SQLite et l’agrégation SQL des sessions.
-- [ ] Adapter la surveillance à l’activité des moteurs et suspendre les calculs visuels inutiles lorsque la fenêtre est masquée.
-- [ ] Mesurer l’intérêt d’un cache Hugging Face et de l’annulation des recherches obsolètes.
+- [ ] Établir une référence reproductible avec matériel, version de macOS, moteur, modèle et taille du journal. ([#57](https://github.com/vincentlauriat/Localia/issues/57))
+- [ ] Évaluer les lectures incrémentales, la pagination SQLite et l’agrégation SQL des sessions. ([#58](https://github.com/vincentlauriat/Localia/issues/58))
+- [ ] Adapter la surveillance à l’activité des moteurs et suspendre les calculs visuels inutiles lorsque la fenêtre est masquée. ([#59](https://github.com/vincentlauriat/Localia/issues/59))
+- [ ] Mesurer l’intérêt d’un cache Hugging Face et de l’annulation des recherches obsolètes. ([#60](https://github.com/vincentlauriat/Localia/issues/60))
 
 | Indicateur | Cible proposée, à mesurer |
 | --- | ---: |
@@ -120,18 +120,19 @@ Conserver SwiftUI, LocaliaCore et le routeur Rust. Réduire progressivement les 
 
 ### Qualité et distribution
 
-- [ ] **Haute priorité** — verrouiller les dépendances Python de MLX avec leurs empreintes, tester la saturation mémoire Metal et valider les appels d’outils Codex et OpenCode sur moteurs réels.
-- [ ] **Priorité moyenne** — automatiser Swift, Rust et Xcode en intégration continue. Tester les migrations SQLite, les mises à jour interrompues et la récupération.
-- [ ] **Entretien** — décider du sort des trois images non suivies à la racine et organiser le suivi opérationnel par version dans TODOS.md.
+- [ ] **Haute priorité** — verrouiller les dépendances Python de MLX avec leurs empreintes, tester la saturation mémoire Metal et valider les appels d’outils Codex et OpenCode sur moteurs réels. ([#61](https://github.com/vincentlauriat/Localia/issues/61), [#62](https://github.com/vincentlauriat/Localia/issues/62), [#63](https://github.com/vincentlauriat/Localia/issues/63))
+- [x] Lancer les tests Swift, Rust et Xcode en intégration continue ([#48](https://github.com/vincentlauriat/Localia/pull/48)).
+- [ ] **Priorité moyenne** — tester les migrations SQLite, les mises à jour interrompues et la récupération. ([#64](https://github.com/vincentlauriat/Localia/issues/64))
+- [x] **Entretien** — ranger les images de l’app dans `images/` ([#42](https://github.com/vincentlauriat/Localia/pull/42)) et organiser le suivi dans les issues.
 
 ## 1.6 — Recommandations personnalisées
 
 ### Benchmark sur le Mac de l’utilisateur
 
-- [ ] Compléter les estimations llmfit par des mesures locales par couple modèle et moteur. Conserver les résultats sur le Mac.
-- [ ] Mesurer délai du premier token, tokens par seconde, mémoire et stabilité en contexte long.
-- [ ] Évaluer compréhension du code, appels d’outils et modifications multifichiers sur des projets de test isolés.
-- [ ] Montrer les compromis et expliquer le modèle recommandé pour chaque usage. Distinguer les estimations des mesures.
+- [ ] Compléter les estimations llmfit par des mesures locales par couple modèle et moteur. Conserver les résultats sur le Mac. ([#65](https://github.com/vincentlauriat/Localia/issues/65))
+- [ ] Mesurer délai du premier token, tokens par seconde, mémoire et stabilité en contexte long. ([#65](https://github.com/vincentlauriat/Localia/issues/65))
+- [ ] Évaluer compréhension du code, appels d’outils et modifications multifichiers sur des projets de test isolés. ([#65](https://github.com/vincentlauriat/Localia/issues/65))
+- [ ] Montrer les compromis et expliquer le modèle recommandé pour chaque usage. Distinguer les estimations des mesures. ([#65](https://github.com/vincentlauriat/Localia/issues/65))
 
 Exemple fictif d’affichage pour un Mac M5 avec 24 Go, sans valeur de benchmark réel.
 
@@ -145,8 +146,8 @@ Dans cet exemple, B offre un compromis pour le développement si l’utilisateur
 
 ### Profils par projet
 
-- [ ] Mémoriser dossier, agent, modèle, moteur et contexte dans l’application. Proposer un export facultatif dans le projet.
-- [ ] Préparer le moteur à l’ouverture et signaler un modèle absent ou un contexte incompatible.
+- [ ] Mémoriser dossier, agent, modèle, moteur et contexte dans l’application. Proposer un export facultatif dans le projet. ([#66](https://github.com/vincentlauriat/Localia/issues/66))
+- [ ] Préparer le moteur à l’ouverture et signaler un modèle absent ou un contexte incompatible. ([#66](https://github.com/vincentlauriat/Localia/issues/66))
 
 | Exemple de dossier | Agent | Modèle | Contexte |
 | --- | --- | --- | ---: |
@@ -156,16 +157,16 @@ Dans cet exemple, B offre un compromis pour le développement si l’utilisateur
 
 ### Mode adaptatif et tableau de bord
 
-- [ ] Proposer Économie, Équilibré et Performance selon la pression mémoire, les autres applications, la batterie, l’état thermique, les modèles chargés et la tâche.
-- [ ] Préserver le choix explicite de l’utilisateur pour tout passage au cloud.
-- [ ] Comparer sur 7, 30 et 90 jours les tokens locaux, le délai du premier token, le débit par modèle et moteur, les erreurs par agent et les basculements. Vérifier que les agrégats conservés couvrent ces indicateurs.
-- [ ] Afficher une estimation du coût cloud équivalent avec tarifs configurables et hypothèses visibles.
+- [ ] Proposer Économie, Équilibré et Performance selon la pression mémoire, les autres applications, la batterie, l’état thermique, les modèles chargés et la tâche. ([#67](https://github.com/vincentlauriat/Localia/issues/67))
+- [ ] Préserver le choix explicite de l’utilisateur pour tout passage au cloud. ([#67](https://github.com/vincentlauriat/Localia/issues/67))
+- [ ] Comparer sur 7, 30 et 90 jours les tokens locaux, le délai du premier token, le débit par modèle et moteur, les erreurs par agent et les basculements. Vérifier que les agrégats conservés couvrent ces indicateurs. ([#68](https://github.com/vincentlauriat/Localia/issues/68))
+- [ ] Afficher une estimation du coût cloud équivalent avec tarifs configurables et hypothèses visibles. ([#68](https://github.com/vincentlauriat/Localia/issues/68))
 
 ## 2.0 — Orchestration avancée
 
-- [ ] Sélectionner le modèle selon la tâche et les résultats des benchmarks.
-- [ ] Gérer automatiquement la mémoire et le routage entre modèles en respectant les profils et les choix de confidentialité.
-- [ ] Documenter une API locale pour les applications tierces et étudier les intégrations aux environnements de développement.
+- [ ] Sélectionner le modèle selon la tâche et les résultats des benchmarks. ([#69](https://github.com/vincentlauriat/Localia/issues/69))
+- [ ] Gérer automatiquement la mémoire et le routage entre modèles en respectant les profils et les choix de confidentialité. ([#69](https://github.com/vincentlauriat/Localia/issues/69))
+- [ ] Documenter une API locale pour les applications tierces et étudier les intégrations aux environnements de développement. ([#69](https://github.com/vincentlauriat/Localia/issues/69))
 
 **Orientation produit** — aider l’utilisateur à choisir, configurer et optimiser l’IA locale adaptée à son Mac et à son travail. Privilégier la simplicité, la liberté de choisir moteurs et agents, et la maîtrise des données. Reporter une interface de chat dédiée, un moteur d’inférence maison et une plateforme multi-agents complète.
 

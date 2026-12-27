@@ -1,0 +1,28 @@
+name: Proposer une amélioration / Feature request
+description: Une idée ou un besoin. English is welcome.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Domaine / Area
+      options:
+        - Modèles et recommandations / Models and recommendations
+        - Moteurs et routeur / Engines and router
+        - Outils de code / Coding tools
+        - Usage, sessions et journal / Usage, sessions and log
+        - Installation et réglages / Setup and settings
+        - Autre / Other
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: Quel besoin ? / What do you need?
+      description: La situation et ce qui manque aujourd'hui. / The situation, and what is missing today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Solution imaginée / Proposed solution

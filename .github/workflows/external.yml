@@ -1,0 +1,20 @@
+name: External pull requests
+
+# Pull requests from forks and from Dependabot, on GitHub's Macs (free for a public repository), never on the
+# owner's Mac. Each run from an outside contributor waits for the owner's approval.
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: external-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac
+    if: github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: ./.github/workflows/tests.yml
+    with:
+      runner: xcode-27

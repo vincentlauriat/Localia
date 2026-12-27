@@ -1,0 +1,19 @@
+enhancement:
+  - head-branch: ['^feat/']
+bug:
+  - head-branch: ['^fix/']
+app:
+  - changed-files:
+      - any-glob-to-any-file: ['Localia/**', 'LocaliaTests/**']
+routeur:
+  - changed-files:
+      - any-glob-to-any-file: ['LocaliaRouter/**', 'LocaliaProxyService/**']
+core:
+  - changed-files:
+      - any-glob-to-any-file: 'Packages/LocaliaCore/**'
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**', 'Scripts/**']
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['docs/**', '*.md']
