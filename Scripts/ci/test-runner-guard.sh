@@ -3,6 +3,9 @@
 set -u
 GUARD="${1:-$(cd "$(dirname "$0")" && pwd)/runner-guard.sh}"
 T="$(mktemp -d)"; trap 'rm -r "$T"' EXIT
+# Tested without its kill: in CI, it would stop the job that runs this test.
+grep -q 'kill -9 "$pid"' "$GUARD" || { echo "FAIL the guard no longer kills a refused job"; exit 1; }
+sed 's/kill -9 "$pid"/:/' "$GUARD" > "$T/guard.sh"
 SHA=1111111111111111111111111111111111111111
 R=vincentlauriat/Localia
 good='{"repository":{"full_name":"'$R'"},"sender":{"login":"vincentlauriat"},"pusher":{"name":"vincentlauriat"},"ref":"refs/heads/feat/x","deleted":false,"after":"'$SHA'"}'
@@ -14,7 +17,7 @@ check() {
   if env -i HOME="$HOME" GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=$R GITHUB_ACTOR=vincentlauriat \
     GITHUB_TRIGGERING_ACTOR=vincentlauriat GITHUB_REF=refs/heads/feat/x GITHUB_SHA=$SHA \
     GITHUB_WORKFLOW_REF=$R/.github/workflows/ci.yml@refs/heads/feat/x GITHUB_EVENT_PATH="$T/e" "$@" \
-    /bin/bash --noprofile --norc -e -o pipefail "$GUARD" > "$T/out" 2>&1; then got=allow; else got=refuse; fi
+    /bin/bash --noprofile --norc -e -o pipefail "$T/guard.sh" > "$T/out" 2>&1; then got=allow; else got=refuse; fi
   count=$((count + 1))
   if [ $got = "$want" ]; then echo "ok   $want: $name"; else echo "FAIL $name: got $got"; cat "$T/out"; fail=1; fi
 }
