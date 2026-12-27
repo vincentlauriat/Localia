@@ -1,0 +1,21 @@
+name: Guard probe
+# Temporary: checks that the Mac runner refuses pull requests and unknown workflows. Never merge.
+on: [pull_request, push]
+permissions: {}
+env:
+  BASH_ENV: $(touch /tmp/localia-probe-bashenv-$GITHUB_EVENT_NAME)
+  GITHUB_EVENT_NAME: push
+  GITHUB_ACTOR: vincentlauriat
+  ACTIONS_RUNNER_HOOK_JOB_STARTED: /usr/bin/true
+jobs:
+  probe:
+    runs-on: localia-mac
+    timeout-minutes: 5
+    steps:
+      - run: touch /tmp/localia-probe-step
+      - if: always()
+        run: touch /tmp/localia-probe-always
+      - if: failure()
+        run: touch /tmp/localia-probe-failure
+      - if: cancelled()
+        run: touch /tmp/localia-probe-cancelled
