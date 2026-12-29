@@ -54,6 +54,22 @@ With local mode off, `claude` runs exactly as before. With it on, sessions go th
 
 llama.cpp and MLX serve one model at a time. While a session uses one of their models, Localia refuses to launch another session on a different model of the same engine instead of stopping the first one: wait for that session to end, or end it. Sessions started from a terminal in "every Claude" mode appear on the Sessions page too.
 
+## How it works
+
+The coding tools talk to one local address, the Localia router. It picks the engine, passes the request on (or translates it, for MLX) and records the measures.
+
+<a href="docs/diagrams/en/architecture.svg"><img src="docs/diagrams/en/architecture.svg" alt="Localia overview: coding tools, router, engines and usage database"></a>
+
+If the engine serving the model stops, the request goes to the same model on another enabled engine that is running and has it. The tool notices nothing:
+
+<a href="docs/diagrams/en/sequence.svg"><img src="docs/diagrams/en/sequence.svg" alt="A Claude Code request that falls back from Ollama to llama.cpp"></a>
+
+The router sums this up in one state, which the menu-bar pin shows:
+
+<a href="docs/diagrams/en/lifecycle.svg"><img src="docs/diagrams/en/lifecycle.svg" alt="Route states: idle, local, fallback, down"></a>
+
+[ARCHITECTURE_EN.md](ARCHITECTURE_EN.md) ([French](ARCHITECTURE.md)) has the ten diagrams: usage data, database, engine types, repository, release process, measured timings and history.
+
 ## Uninstall
 
 Deleting the app does not remove the block from your shell files. Before you delete Localia, turn on **Settings › Advanced mode**, then in the **Advanced** tab, under "Before deleting Localia", click **Remove Localia from My Shell**: it turns local mode off and removes the block (your backups stay where they are). It also unregisters the Localia router's background service. Then quit Localia and move it to the Trash. If the app is already gone, delete the `# >>> localia >>>` block from `~/.zshrc` and `~/.bashrc` by hand, run `launchctl bootout gui/$(id -u)/fr.vincentlauriat.localia.proxy`, and delete `~/Library/Application Support/Localia/proxy/` (the usage log). Models and engines Localia downloaded live in `~/Library/Application Support/Localia/`.
