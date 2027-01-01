@@ -19,12 +19,13 @@ final class PanelSnapshotTests: XCTestCase {
     override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("LocaliaPanelTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
+        suites.append(suite)
     }
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: base)
-        for s in suites + [suite].compactMap({ $0 }) { UserDefaults().removePersistentDomain(forName: s) }
+        for s in suites { TestDefaults.remove(s) }
     }
 
     private static let served = "qwen3-coder:30b"
@@ -79,7 +80,7 @@ final class PanelSnapshotTests: XCTestCase {
             Variant(name: "empty", on: false, heavy: [], expanded: false, empty: true),
         ]
         for v in variants {
-            suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+            suite = TestDefaults.makeSuite()
             suites.append(suite)
             let model = makeModel(heavyApps: v.heavy, installed: v.empty ? [] : [Self.served, "gemma3:12b"])
             await model.startEngine()
@@ -137,7 +138,7 @@ final class PanelSnapshotTests: XCTestCase {
     /// is chosen on llama.cpp, which does not run, while Ollama does (the router's backup).
     private func twoEngineModel(proxy: any ProxyServiceControlling = InertProxyService(),
                                 llamaStopped: Bool = false, foreignOllama: Bool = false) async throws -> AppModel {
-        suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
         suites.append(suite)
         let ollama = FakeEngine(installed: [Self.served, "gemma3:12b"], loaded: [Self.served], foreign: foreignOllama)
         let llama = FakeEngine(id: .llamaCpp, installed: [Self.servedGGUF])
@@ -316,7 +317,7 @@ final class PanelSnapshotTests: XCTestCase {
         for advanced in [true, false] {
             var heights: [Bool: CGFloat] = [:]
             for down in [false, true] {
-                suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+                suite = TestDefaults.makeSuite()
                 suites.append(suite)
                 let proxy = FakeProxyService(state: down ? .unavailable(reason: "off") : .running(version: "dev"))
                 let model = makeModel(advanced: advanced, proxy: proxy)

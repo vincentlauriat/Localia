@@ -412,8 +412,9 @@ final class EngineRegistryTests: XCTestCase {
         let session = EngineStubProtocol.session()
         let ollama = OllamaEngine(session: session, runner: VersionRunner(), downloader: Downloader(session: session),
                                   launcher: FakeLauncher())
-        let suite = UserDefaults(suiteName: "localia-test-\(UUID().uuidString)")!
-        let reg = EngineRegistry(engines: [ollama], defaults: suite)
+        let suite = TestDefaults.makeSuite()
+        defer { TestDefaults.remove(suite) }
+        let reg = EngineRegistry(engines: [ollama], defaults: UserDefaults(suiteName: suite)!)
         let initial = await reg.activeID
         XCTAssertEqual(initial, .ollama)
         await reg.setActive(.llamaCpp)       // not registered: ignored

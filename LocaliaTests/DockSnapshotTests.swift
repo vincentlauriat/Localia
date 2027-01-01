@@ -19,12 +19,12 @@ final class DockSnapshotTests: XCTestCase {
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: base)
-        for s in suites { UserDefaults().removePersistentDomain(forName: s) }
+        for s in suites { TestDefaults.remove(s) }
     }
 
     private func makeModel(advanced: Bool, proxy: any ProxyServiceControlling = InertProxyService(),
                            loaded: Set<String> = [], extraEngines: [FakeEngine] = []) -> AppModel {
-        let suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        let suite = TestDefaults.makeSuite()
         suites.append(suite)
         let defaults = UserDefaults(suiteName: suite)!
         let settings = SettingsStore(defaults: defaults)

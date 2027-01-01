@@ -10,12 +10,12 @@ final class AppModelTests: XCTestCase {
     override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("LocaliaAppTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
     }
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: base)
-        UserDefaults().removePersistentDomain(forName: suite)
+        TestDefaults.remove(suite)
     }
 
     private var notified: [AppAlert] = []

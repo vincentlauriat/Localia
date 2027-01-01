@@ -22,7 +22,7 @@ final class ModelsSnapshotTests: XCTestCase {
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: base)
-        for s in suites { UserDefaults().removePersistentDomain(forName: s) }
+        for s in suites { TestDefaults.remove(s) }
     }
 
     // MARK: Fixtures
@@ -91,7 +91,7 @@ final class ModelsSnapshotTests: XCTestCase {
 
     private func makeModel(engine: FakeEngine, hf: FakeHFCatalog, mlxRepos: FakeMLXRepos? = nil,
                            extraEngines: [FakeEngine] = [], configure: (SettingsStore) -> Void = { _ in }) throws -> AppModel {
-        let suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        let suite = TestDefaults.makeSuite()
         suites.append(suite)
         let defaults = UserDefaults(suiteName: suite)!
         let settings = SettingsStore(defaults: defaults)

@@ -14,11 +14,11 @@ final class FolderLauncherTests: XCTestCase {
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: base)
-        UserDefaults().removePersistentDomain(forName: suite)
+        TestDefaults.remove(suite)
     }
 
     private func makeModel(tool: FakeTool) async -> AppModel {
-        suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
         let defaults = UserDefaults(suiteName: suite)!
         let settings = SettingsStore(defaults: defaults)
         let deps = AppDependencies(

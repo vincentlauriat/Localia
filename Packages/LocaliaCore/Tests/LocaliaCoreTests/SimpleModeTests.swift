@@ -6,8 +6,8 @@ final class SimpleModeTests: XCTestCase {
 
     @MainActor
     func test_advancedMode_defaultsToOffAndPersists() throws {
-        let suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
-        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let suite = TestDefaults.makeSuite()
+        defer { TestDefaults.remove(suite) }
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let store = SettingsStore(defaults: defaults)
         XCTAssertFalse(store.advancedMode, "simple mode is the default, also for existing users")

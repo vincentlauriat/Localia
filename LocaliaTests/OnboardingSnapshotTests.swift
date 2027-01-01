@@ -24,7 +24,7 @@ final class OnboardingSnapshotTests: XCTestCase {
     override func tearDown() async throws {
         for e in engines { await e.releasePulls() }
         try? FileManager.default.removeItem(at: base)
-        for s in suites { UserDefaults().removePersistentDomain(forName: s) }
+        for s in suites { TestDefaults.remove(s) }
     }
 
     private static let modelID = "Qwen/Qwen2.5-Coder-7B-Instruct"
@@ -42,7 +42,7 @@ final class OnboardingSnapshotTests: XCTestCase {
     }
 
     private func makeModel(engine: FakeEngine, claude: Bool, rows: [LlmfitRow]) -> AppModel {
-        let suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        let suite = TestDefaults.makeSuite()
         suites.append(suite)
         engines.append(engine)
         let defaults = UserDefaults(suiteName: suite)!

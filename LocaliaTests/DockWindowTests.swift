@@ -14,7 +14,7 @@ final class DockWindowTests: XCTestCase {
     override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("LocaliaDockTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
     }
 
     override func tearDown() async throws {
@@ -22,7 +22,7 @@ final class DockWindowTests: XCTestCase {
         windows = nil
         NSApp.setActivationPolicy(.accessory)
         try? FileManager.default.removeItem(at: base)
-        UserDefaults().removePersistentDomain(forName: suite)
+        TestDefaults.remove(suite)
     }
 
     private func makeModel(advanced: Bool = true, proxy: any ProxyServiceControlling = InertProxyService(),
