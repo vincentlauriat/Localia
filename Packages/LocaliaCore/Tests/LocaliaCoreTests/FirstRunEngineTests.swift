@@ -9,10 +9,10 @@ final class FirstRunEngineTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUp() async throws {
-        suite = "localia.test.firstrun.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
         defaults = UserDefaults(suiteName: suite)
     }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() async throws { TestDefaults.remove(suite) }
 
     /// The settings suite of a real 1.4.0 install that kept the default engine (no `activeEngine` key).
     private func seed140() {

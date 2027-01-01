@@ -123,10 +123,10 @@ final class SettingsStoreTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUp() async throws {
-        suite = "localia.test.\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
         defaults = UserDefaults(suiteName: suite)
     }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() async throws { TestDefaults.remove(suite) }
 
     func test_settings_roundTripAndDefaults() {
         let s = SettingsStore(defaults: defaults)

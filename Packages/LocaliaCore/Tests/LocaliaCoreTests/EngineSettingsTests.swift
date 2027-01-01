@@ -7,11 +7,11 @@ final class EngineSettingsTests: XCTestCase {
     private var defaults: UserDefaults!
 
     override func setUp() {
-        suite = "localia-engine-settings-\(UUID().uuidString)"
+        suite = TestDefaults.makeSuite()
         defaults = UserDefaults(suiteName: suite)
     }
 
-    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() { TestDefaults.remove(suite) }
 
     func test_disabledEngines_defaultsToEmpty_andPersists() {
         let s = SettingsStore(defaults: defaults)

@@ -25,7 +25,7 @@ final class SimpleModeAppTests: XCTestCase {
     override func tearDown() async throws {
         for e in engines { await e.releasePulls() }
         try? FileManager.default.removeItem(at: base)
-        for s in suites { UserDefaults().removePersistentDomain(forName: s) }
+        for s in suites { TestDefaults.remove(s) }
     }
 
     // MARK: Fixtures
@@ -63,7 +63,7 @@ final class SimpleModeAppTests: XCTestCase {
                            others: [FakeEngine] = [], mlxRepos: FakeMLXRepos = FakeMLXRepos(),
                            firstLaunch: Bool = false,
                            configure: (SettingsStore) -> Void = { _ in }) -> AppModel {
-        let suite = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+        let suite = TestDefaults.makeSuite()
         suites.append(suite)
         engines.append(engine)
         engines.append(contentsOf: others)
@@ -238,7 +238,7 @@ final class SimpleModeAppTests: XCTestCase {
     /// defaults as 1.4.0 leaves them (separate stores, as in `live()`). It keeps Ollama, as does each marker alone.
     func testEarlierInstallWithoutStoredEngineKeepsOllama() throws {
         func fresh() -> UserDefaults {
-            let name = "fr.vincentlauriat.localia.tests.\(UUID().uuidString)"
+            let name = TestDefaults.makeSuite()
             suites.append(name)
             return UserDefaults(suiteName: name)!
         }
@@ -443,7 +443,7 @@ final class SimpleModeAppTests: XCTestCase {
         for b in MemoryBucket.allCases { assertPlain(b.title, "memory") }
 
         // Everything the simple panel exposes, in each state (labels and values of the accessibility tree).
-        let (downloading, _, _) = try await modelHeldAtDownload()
+        let (downloading, engine, setup) = try await modelHeldAtDownload()
         assertPlain(downloading.simpleSetupDetail, "setup detail")
         let notSetUp = makeModel(engine: FakeEngine(installed: [], state: .notInstalled), claude: false)
         await notSetUp.refreshAll()
@@ -456,6 +456,9 @@ final class SimpleModeAppTests: XCTestCase {
                                "no coding-tool rows: \(texts)")
             }
         }
+        // Let the setup end: it writes its settings, and must not do so after the teardown.
+        await engine.releasePulls()
+        await setup.value
     }
 
     /// Simple mode hides the engine, tool and session rows; advanced mode shows today's cards.
