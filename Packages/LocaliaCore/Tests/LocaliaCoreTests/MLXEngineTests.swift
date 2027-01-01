@@ -523,6 +523,85 @@ final class MLXEngineTests: XCTestCase {
         }
     }
 
+    // MARK: Hash-locked install
+
+    /// Plays uv: keeps the environment and the requirements file of `pip install`, and creates the venv's commands.
+    private final class UVRunner: ProcessRunning, @unchecked Sendable {
+        private let root: URL
+        private let pipStatus: Int32
+        private let lock = NSLock()
+        private var _pip: (args: [String], env: [String: String], requirements: String)?
+        var pip: (args: [String], env: [String: String], requirements: String)? {
+            lock.lock(); defer { lock.unlock() }; return _pip
+        }
+
+        init(root: URL, pipStatus: Int32 = 0) { self.root = root; self.pipStatus = pipStatus }
+
+        func run(_ exe: URL, _ args: [String], env: [String: String]?, timeout: TimeInterval) async throws -> ProcessResult {
+            guard args.first == "pip" else { return ProcessResult(status: 0, stdout: Data(), stderr: "") }
+            let file = args.firstIndex(of: "-r").map { args[$0 + 1] } ?? ""
+            let text = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+            lock.withLock { _pip = (args, env ?? [:], text) }
+            guard pipStatus == 0 else { return ProcessResult(status: pipStatus, stdout: Data(), stderr: "Hash mismatch for `x`") }
+            let bin = root.appendingPathComponent("venv/bin")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            for f in ["python", "mlx_lm.server"] {
+                FileManager.default.createFile(atPath: bin.appendingPathComponent(f).path, contents: Data("#!/bin/sh\n".utf8),
+                                               attributes: [.posixPermissions: 0o755])
+            }
+            return ProcessResult(status: 0, stdout: Data(), stderr: "")
+        }
+    }
+
+    /// The engine folder with uv already there, so an install goes straight to the packages.
+    private func rootWithUV() throws -> URL {
+        let root = Paths.engines(base: tmp).appendingPathComponent("mlx")
+        let uv = root.appendingPathComponent("uv/\(MLXEngine.uvVersion)/uv")
+        try FileManager.default.createDirectory(at: uv.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: uv.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        return root
+    }
+
+    func test_install_requiresTheHashesOfTheLock() async throws {
+        for k in ["UV_NO_VERIFY_HASHES", "UV_NATIVE_TLS"] { setenv(k, "1", 1) }
+        defer { for k in ["UV_NO_VERIFY_HASHES", "UV_NATIVE_TLS"] { unsetenv(k) } }
+        let runner = UVRunner(root: try rootWithUV())
+        let e = MLXEngine(runner: runner, appSupportBase: tmp)
+        try await e.install { _ in }
+        let pip = try XCTUnwrap(runner.pip)
+        XCTAssertTrue(pip.args.contains("--require-hashes"))
+        XCTAssertEqual(pip.args.firstIndex(of: "--only-binary").map { pip.args[$0 + 1] }, ":all:")
+        XCTAssertFalse(pip.args.contains { $0.contains("==") }, "packages come from the lock only")
+        XCTAssertEqual(pip.requirements, MLXRequirements.lock)
+        XCTAssertEqual(pip.args.firstIndex(of: "--default-index").map { pip.args[$0 + 1] }, "https://pypi.org/simple")
+        XCTAssertNil(pip.env["UV_NO_VERIFY_HASHES"], "uv settings of the user's shell are not inherited")
+        XCTAssertEqual(pip.env["UV_NATIVE_TLS"], "1", "certificate settings are")
+        XCTAssertEqual(pip.env["UV_NO_CONFIG"], "1")
+        let state = await e.installState()
+        XCTAssertEqual(state, .installed(MLXEngine.mlxLMVersion, managedByLocalia: true))
+    }
+
+    func test_install_failsWhenUVRefusesAPackage() async throws {
+        let e = MLXEngine(runner: UVRunner(root: try rootWithUV(), pipStatus: 1), appSupportBase: tmp)
+        do {
+            try await e.install { _ in }
+            XCTFail("the install must fail")
+        } catch { XCTAssertTrue("\(error)".contains("Hash mismatch"), "\(error)") }
+        let state = await e.installState()
+        XCTAssertEqual(state, .notInstalled)
+    }
+
+    /// Fails when `mlxLMVersion` changes without a new lock (`Scripts/update-mlx-lock.sh`).
+    func test_lock_pinsEveryPackageWithHashes() {
+        let packages = MLXRequirements.lock.replacingOccurrences(of: "\\\n", with: " ")
+            .split(separator: "\n").map(String.init)
+        XCTAssertTrue(packages.contains { $0.hasPrefix("mlx-lm==\(MLXEngine.mlxLMVersion) ") })
+        for p in packages {
+            XCTAssertNotNil(p.range(of: #"^[a-z0-9-]+==[0-9][^ ]* ( *--hash=sha256:[0-9a-f]{64})+ *$"#, options: .regularExpression),
+                            String(p.prefix(60)))
+        }
+    }
+
     func test_installState_needsMarkerAndPython() async throws {
         let e = engine()
         let none = await e.installState()
