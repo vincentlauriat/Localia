@@ -501,7 +501,7 @@ SOFTWARE.
 
 ### Other Python packages
 
-uv also installs mlx-lm's own dependencies from PyPI (resolved as of 2026-11-13), each under its own licence, whose full text ships in its `*.dist-info` folder of the environment. On 2026-11-13 these were: huggingface-hub, transformers, tokenizers, safetensors (Apache-2.0); numpy, jinja2, markupsafe, click, idna, httpcore2, httpx2, h11 (BSD-3-Clause); pydantic, pydantic-core, annotated-types, annotated-doc, typing-inspection, anyio, pyyaml, rich, markdown-it-py, mdurl, tqdm, truststore, typer, shellingham, fsspec, hf-xet, filelock, regex (MIT, Apache-2.0 or Python-2.0); sentencepiece (Apache-2.0); protobuf (BSD-3-Clause); packaging (Apache-2.0 or BSD-2-Clause); pygments (BSD-2-Clause); typing-extensions (PSF-2.0).
+uv also installs mlx-lm's own dependencies from PyPI (resolved as of 2026-11-13, versions and SHA-256 hashes locked in `MLXRequirements.swift`), each under its own licence, whose full text ships in its `*.dist-info` folder of the environment. On 2026-11-13 these were: huggingface-hub, transformers, tokenizers, safetensors (Apache-2.0); numpy, jinja2, markupsafe, click, idna, httpcore2, httpx2, h11 (BSD-3-Clause); pydantic, pydantic-core, annotated-types, annotated-doc, typing-inspection, anyio, pyyaml, rich, markdown-it-py, mdurl, tqdm, truststore, typer, shellingham, fsspec, hf-xet, filelock, regex (MIT, Apache-2.0 or Python-2.0); sentencepiece (Apache-2.0); protobuf (BSD-3-Clause); packaging (Apache-2.0 or BSD-2-Clause); pygments (BSD-2-Clause); typing-extensions (PSF-2.0).
 
 ## Python
 

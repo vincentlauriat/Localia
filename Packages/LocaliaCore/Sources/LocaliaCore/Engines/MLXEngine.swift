@@ -3,8 +3,8 @@ import Foundation
 
 /// MLX (`mlx-lm`) as an inference engine, Apple silicon only. Installs a pinned `uv` (official standalone
 /// build, SHA-256 checked) under `AppSupport/engines/mlx/`, which creates a private Python and a venv with
-/// `mlx-lm` pinned to an exact version. Models are `mlx-community` repos downloaded into
-/// `AppSupport/models/mlx/<org>/<repo>/`. One `mlx_lm.server` serves the loaded model on `baseURL`; clients
+/// `mlx-lm` and its dependencies at the exact versions and hashes of `MLXRequirements.lock`. Models are
+/// `mlx-community` repos downloaded into `AppSupport/models/mlx/<org>/<repo>/`. One `mlx_lm.server` serves the loaded model on `baseURL`; clients
 /// reach it through Localia's router, which translates Anthropic Messages and Responses to chat completions.
 public actor MLXEngine: Engine, FailureRestarting {
     public nonisolated let id = EngineID.mlx
@@ -15,10 +15,9 @@ public actor MLXEngine: Engine, FailureRestarting {
     public static let uvSHA256 = "81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731"
     public static let mlxLMVersion = "0.32.2"
     public static let pythonVersion = "3.12"
-    /// Dependencies of mlx-lm are resolved as they were on this date, so an install is reproducible.
-    /// Open point: PyPI artifacts are not hash-pinned (no `--require-hashes` lock); integrity relies on
-    /// PyPI over HTTPS plus this date and the exact mlx-lm version.
-    public static let excludeNewer = "2026-11-13T00:00:00Z"
+    /// Date at which `Scripts/update-mlx-lock.sh` resolves the dependencies of mlx-lm. Run it after changing any
+    /// version above or this date: installs use only its output, `MLXRequirements.lock`.
+    public static let lockDate = "2026-11-13T00:00:00Z"
     /// Files of a model repo that are downloaded (weights, configs, tokenizer, chat template).
     static let modelExtensions: Set<String> = ["safetensors", "json", "txt", "model", "jinja", "tiktoken"]
     /// A file not stored in LFS is small; anything larger is refused.
@@ -37,6 +36,7 @@ public actor MLXEngine: Engine, FailureRestarting {
     private let hfFileBase: URL
     private let uvArchiveURL: URL
     private let uvSHA256: String
+    private let requirements: String
     private let inspector: ProcessInspecting
     private let served = ServedName()
     private var ownServer: (any ServerHandle)?
@@ -58,6 +58,7 @@ public actor MLXEngine: Engine, FailureRestarting {
         hfFileBase: URL = URL(string: "https://huggingface.co")!,
         uvArchiveURL: URL = URL(string: "https://github.com/astral-sh/uv/releases/download/\(MLXEngine.uvVersion)/uv-aarch64-apple-darwin.tar.gz")!,
         uvSHA256: String = MLXEngine.uvSHA256,
+        requirements: String? = nil,
         inspector: ProcessInspecting = SystemProcessInspector(),
         restartWindow: TimeInterval = 600,
         restartGrace: TimeInterval = 30
@@ -76,6 +77,7 @@ public actor MLXEngine: Engine, FailureRestarting {
         self.hfFileBase = hfFileBase
         self.uvArchiveURL = uvArchiveURL
         self.uvSHA256 = uvSHA256
+        self.requirements = requirements ?? MLXRequirements.lock
         self.inspector = inspector
         // Downloads abandoned by an earlier run (crash, quit mid-download) hold GBs nobody can see.
         Self.removeIncompleteModels(in: Paths.models(base: appSupportBase).appendingPathComponent("mlx", isDirectory: true))
@@ -174,13 +176,16 @@ public actor MLXEngine: Engine, FailureRestarting {
 
     /// uv's environment: everything under the engine directory, never the user's Python or uv config.
     private func uvEnvironment() -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
+        // No inherited uv setting (index, hash checks, builds), except those that trust the Mac's own certificates,
+        // which some company networks need.
+        let kept: Set<String> = ["UV_SYSTEM_CERTS", "UV_NATIVE_TLS"]
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("UV_") || kept.contains($0.key) }
         env["UV_PYTHON_INSTALL_DIR"] = engineRoot.appendingPathComponent("python").path
         env["UV_CACHE_DIR"] = engineRoot.appendingPathComponent("cache").path
         env["UV_PYTHON_PREFERENCE"] = "only-managed"
         env["UV_NO_CONFIG"] = "1"
         env["UV_NO_PROGRESS"] = "1"
-        for k in ["VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "PIP_INDEX_URL"] { env[k] = nil }
+        for k in ["VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "PIP_INDEX_URL"] { env[k] = nil }
         return env
     }
 
@@ -213,8 +218,13 @@ public actor MLXEngine: Engine, FailureRestarting {
         let env = uvEnvironment()
         try await uv(["venv", "--python", Self.pythonVersion, venv.path], env: env, timeout: 900)
         progress(0.3)
-        try await uv(["pip", "install", "--python", python.path, "--exclude-newer", Self.excludeNewer,
-                      "mlx-lm==\(Self.mlxLMVersion)"], env: env, timeout: 1800)
+        // Every package must match a hash of the lock, or uv refuses the whole install. Wheels only: an sdist would
+        // run its own build code, with build dependencies outside the lock.
+        let lock = engineRoot.appendingPathComponent("requirements.lock")
+        try Data(requirements.utf8).write(to: lock, options: .atomic)
+        defer { try? fm.removeItem(at: lock) }
+        try await uv(["pip", "install", "--python", python.path, "--require-hashes", "--only-binary", ":all:",
+                      "--default-index", "https://pypi.org/simple", "-r", lock.path], env: env, timeout: 1800)
         progress(0.95)
         guard fm.isExecutableFile(atPath: venv.appendingPathComponent("bin/mlx_lm.server").path) else {
             throw EngineError.assetNotFound("mlx_lm.server in the MLX environment")

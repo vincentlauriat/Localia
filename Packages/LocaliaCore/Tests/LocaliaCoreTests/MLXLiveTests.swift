@@ -6,6 +6,35 @@ import XCTest
 /// port, measures its speed, checks that a new engine adopts the server after an app restart, then stops.
 /// Claude Code, OpenCode and Pi reach MLX through the router: `LocaliaRouter`'s tests cover that path.
 final class MLXLiveTests: XCTestCase {
+    /// LOCALIA_LIVE_MLX_INSTALL=1: a real install in a temporary folder (about 1 GB), never in Application Support.
+    func test_live_mlx_install_fromTheLock() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LOCALIA_LIVE_MLX_INSTALL"] == "1", "set LOCALIA_LIVE_MLX_INSTALL=1")
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("localia-mlx-install-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let wrongHash = "mdurl==0.1.2 --hash=sha256:" + String(repeating: "0", count: 64) + "\n"
+        let refused = MLXEngine(appSupportBase: base, requirements: wrongHash)
+        do {
+            try await refused.install { _ in }
+            XCTFail("a package with another hash must be refused")
+        } catch {
+            // uv's hash mismatch ends with the hash it computed; any other failure proves nothing.
+            XCTAssertTrue("\(error)".contains("Computed:"), "\(error)")
+        }
+        let none = await refused.installState()
+        XCTAssertEqual(none, .notInstalled)
+
+        let engine = MLXEngine(appSupportBase: base)
+        try await engine.install { _ in }
+        let state = await engine.installState()
+        XCTAssertEqual(state, .installed(MLXEngine.mlxLMVersion, managedByLocalia: true))
+        let python = Paths.engines(base: base).appendingPathComponent("mlx/venv/bin/python")
+        let r = try await Shell().run(python, ["-c", "import mlx.core as mx, mlx_lm.server; print((mx.ones((2, 2)) @ mx.ones((2, 2))).sum().item())"],
+                                      env: nil, timeout: 120)
+        XCTAssertEqual(r.status, 0, r.stderr)
+        XCTAssertEqual(String(decoding: r.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines), "8.0")
+    }
+
     func test_live_mlx_engine() async throws {
         let env = ProcessInfo.processInfo.environment
         try XCTSkipUnless(env["LOCALIA_LIVE_MLX"] == "1", "set LOCALIA_LIVE_MLX=1")
